@@ -37,7 +37,7 @@ export function ProjectHeader({ p, onEdit, onSpinoff, children }: { p: ProjectDe
     { kind: 'sep' },
     { label: p.pinned ? 'Unpin' : 'Pin to the top', icon: p.pinned ? <PinOff /> : <Pin />, onSelect: () => set({ pinned: !p.pinned }, p.pinned ? 'Unpinned' : 'Pinned to the top') },
     { label: 'Edit project…', icon: <Pencil />, onSelect: onEdit },
-    { label: 'See on the map', icon: <Network />, hint: 'Its workstreams, sessions, tasks and links', onSelect: () => navigate(`/map?project=${p.id}`) },
+    { label: 'See on the map', icon: <Network />, hint: 'Its latest work and what it’s connected to', onSelect: () => navigate(`/map?project=${p.id}`) },
     { label: 'Spin off…', icon: <GitFork />, hint: 'Move some of this work into a new project', onSelect: onSpinoff },
     { label: 'Copy folder path', icon: <Copy />, hint: p.displayPath, onSelect: () => copy(p.path).then(() => toast('Path copied')) },
     ...(p.hidden ? [{ label: 'Show in lists again', icon: <Eye />, onSelect: () => set({ hidden: false }, 'Visible again') } as MenuEntry] : []),

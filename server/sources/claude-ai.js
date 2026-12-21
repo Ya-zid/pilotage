@@ -13,7 +13,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { DATA, HOME } from '../config.js';
+import { DATA, HOME, IS_WSL } from '../config.js';
 import { clip, oneLine, redact, readJSONSync, writeJSONSync, isInside } from '../util.js';
 
 export const FILE = () => path.join(DATA, 'claude-ai.json');
@@ -133,12 +133,24 @@ export function zipRead(fd, size, entry, max = MAX_JSON_BYTES) {
 
 // ------------------------------------------------------------------ reading the export
 
+/**
+ * The path as people paste it: Explorer's "Copy as path" wraps it in quotes, and on WSL a Windows path
+ * (C:\\Users\\you\\Downloads\\data.zip) is the same file under /mnt/c.
+ */
+export function importPath(input, isWsl = IS_WSL) {
+  let p = String(input).trim();
+  if (/^(["']).+\1$/.test(p)) p = p.slice(1, -1).trim();
+  const win = isWsl && /^([A-Za-z]):[\\/](.*)$/.exec(p);
+  if (win) p = `/mnt/${win[1].toLowerCase()}/${win[2].replace(/\\/g, '/')}`;
+  if (p === '~' || p.startsWith('~/')) p = path.join(HOME, p.slice(1));
+  return p;
+}
+
 /** The text of conversations.json from a zip, a folder (or one level below it) or the file itself. */
 export function readExport(input) {
   if (typeof input !== 'string' || !input.trim()) throw new ImportError('Give the path of the export: the .zip, its folder or conversations.json');
-  let p = input.trim();
-  if (p === '~' || p.startsWith('~/')) p = path.join(HOME, p.slice(1));
-  if (!path.isAbsolute(p)) throw new ImportError('Use a full path (starting with / or ~)');
+  const p = importPath(input);
+  if (!path.isAbsolute(p)) throw new ImportError(IS_WSL ? 'Use a full path (starting with C:\\, / or ~)' : 'Use a full path (starting with / or ~)');
   let st;
   try {
     st = fs.statSync(p);
@@ -487,9 +499,13 @@ export class ClaudeAiChats {
     return this.matching(q).slice(0, limit).map((c) => this.view(c, m));
   }
 
-  /** For the Map (server/graph.js). */
-  forGraph() {
+  /** For related work (server/related.js): the same array while neither the import nor the project links change, so the
+   *  corpus there is rebuilt only when they do. */
+  forRelated() {
     const m = this.links();
-    return this.chats.map((c) => ({ uuid: c.uuid, name: c.name, createdAt: c.createdAt, updatedAt: c.updatedAt, messages: c.messages, projectPaths: this.linksOf(c, m) }));
+    if (this.relCache?.data === this.data && this.relCache.map === m) return this.relCache.list;
+    const list = this.chats.map((c) => ({ uuid: c.uuid, name: c.name, createdAt: c.createdAt, updatedAt: c.updatedAt, messages: c.messages, firstPrompt: c.firstPrompt, lastPrompt: c.lastPrompt, search: c.search, projectPaths: this.linksOf(c, m) }));
+    this.relCache = { data: this.data, map: m, list };
+    return list;
   }
 }

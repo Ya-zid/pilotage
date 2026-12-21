@@ -7,6 +7,32 @@ minor versions.
 
 ## [Unreleased]
 
+### Changed
+
+- **The Map is now about related work** (it replaces 0.5.0's folder graph, which mostly redrew the sidebar). The
+  pieces of your work, each summarized work block and each claude.ai chat, are linked when they share a subject,
+  edited files or a session's history (continued, forked). Words only propose a link; the AI (the summary model,
+  through the usage guard, at most 40 automatic checks a day) confirms it and writes the reason. What you're doing now
+  sits in the middle with its links around; thicker means closer, dashed means not checked yet. Focusing a piece of
+  work or opening its links checks its links right away, older work included (30 a day). Search finds where you
+  already worked on something. `GET /api/related`, `/of`, `/search`, `/brief` (docs/API-RELATED.md) replace
+  `GET /api/graph`.
+
+### Added
+
+- **New session with this context**: pick up to five pieces of work or chats (on the Map, or a session's "Related
+  work" card) and the New session dialog opens with a short brief of them (what was done, how it ended, the next step,
+  files, how to resume), so a fresh session doesn't start from zero. The session asks before acting.
+- **Related work** on each session page, with the reason for each link; `?turn=` opens a conversation at a turn.
+
+### Fixed
+
+- **Usage stuck after a reset**: a usage reset granted mid-week keeps the same reset time, and Pilotage kept the
+  week's highest figure (98%) until the week ended, which also kept automatic AI summaries paused. It now shows the
+  highest figure of the last 20 minutes.
+- **claude.ai import on Windows**: a path pasted from Explorer's "Copy as path" (`"C:\Users\…\data.zip"`) is
+  accepted on WSL.
+
 ## [0.5.0] - 2026-11-24
 
 Features for people who run many sessions at once, a Map of all your work, your claude.ai chats next to your

@@ -20,7 +20,7 @@ import type {
   DayActivity,
   BlockView,
 } from './types';
-import type { ChatSummary } from './types-map';
+import type { ChatSummary } from './types-extra';
 import { registerWorkspaces } from './util';
 
 export class ApiError extends Error {
@@ -142,21 +142,21 @@ export function usePatchProject(id: string) {
 // session/Live/Timeline rows show project names), so a change refreshes every list that displays it.
 // Only queries on screen refetch; the rest are just marked stale.
 const KIND_TO_KEYS: Record<string, string[]> = {
-  sessions: ['overview', 'projects', 'project', 'sessions', 'session', 'turns', 'turn', 'live', 'timeline', 'portfolio', 'work', 'graph'],
-  live: ['overview', 'live', 'sessions', 'session', 'projects', 'project'],
-  projects: ['overview', 'projects', 'project', 'portfolio', 'work', 'spinoffs', 'sessions', 'session', 'live', 'timeline', 'day', 'graph'],
+  sessions: ['overview', 'projects', 'project', 'sessions', 'session', 'turns', 'turn', 'live', 'timeline', 'portfolio', 'work', 'related'],
+  live: ['overview', 'live', 'sessions', 'session', 'projects', 'project', 'related'],
+  projects: ['overview', 'projects', 'project', 'portfolio', 'work', 'spinoffs', 'sessions', 'session', 'live', 'timeline', 'day', 'related', 'related-search', 'related-session'],
   ai: ['ai', 'overview', 'scout'],
-  'ai-data': ['ai', 'overview', 'projects', 'project', 'sessions', 'session', 'portfolio', 'day', 'graph'],
-  ideas: ['ideas', 'overview', 'graph'],
+  'ai-data': ['ai', 'overview', 'projects', 'project', 'sessions', 'session', 'portfolio', 'day', 'related', 'related-search', 'related-session'],
+  ideas: ['ideas', 'overview'],
   devices: ['devices'],
   net: ['net'],
   index: ['overview', 'bootstrap'],
-  work: ['work', 'spinoffs', 'overview', 'project', 'graph'],
+  work: ['work', 'spinoffs', 'overview', 'project'],
   providers: ['providers', 'harnesses'],
   settings: ['settings', 'bootstrap', 'providers', 'harnesses', 'ai'],
   overview: ['overview'],
-  scout: ['scout', 'overview', 'ideas', 'project', 'graph'],
-  chats: ['chats', 'graph', 'search'],
+  scout: ['scout', 'overview', 'ideas', 'project'],
+  chats: ['chats', 'related', 'related-search', 'related-session', 'search'],
 };
 
 export function useServerEvents() {

@@ -4,7 +4,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ExternalLink, MessageCircle, SearchX } from 'lucide-react';
 import { useChats } from '../../api-extra';
-import type { ChatSummary } from '../../types-map';
+import type { ChatSummary } from '../../types-extra';
 import { Card, EmptyState, LoadingCard, Meta, Section } from '../ui';
 import { ago, fmtDateTime, plural } from '../../util';
 import { groupByBucket } from './shared';

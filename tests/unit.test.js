@@ -227,6 +227,8 @@ test('session index: appends to a known session are written later, together with
   // A fresh index (restart) continues from the saved offset with matching turns.
   const ix2 = new SessionIndex();
   assert.equal(ix2.get(id).turnCount, 3);
+  assert.equal(ix2.peekTurns(id).length, 3, 'peekTurns reads the same turns (related work reads every session)...');
+  assert.ok(!ix2.turnCache.has(id), '...without pushing the pages’ sessions out of the cache');
   assert.equal(ix2.loadTurns(id).length, 3);
 });
 
@@ -365,7 +367,7 @@ test('views: the daily brief shows project names, never the prompt ids', async (
   assert.equal(d.day, '2026-11-15');
 });
 
-test('usage: keeps the highest reading per window, so per-model weekly limits do not flip the number', async () => {
+test('usage: the highest reading of the last 20 minutes, so per-model weekly limits do not flip the number', async () => {
   const { recordReading } = await import('../server/ai/usage.js');
   const now = Date.now();
   const R = now + 40 * 3600e3;
@@ -377,6 +379,29 @@ test('usage: keeps the highest reading per window, so per-model weekly limits do
   assert.equal(recordReading(s, {}, keep, now + 13 * 3600e3).pct, 69); // no new reading for 13 h: still guarded
   assert.equal(recordReading({ f: { pct: 50, resetsAt: now + 1000, at: now - 1000 } }, {}, 30 * 60e3, now + 31 * 60e3), null); // 5-hour readings must be fresh
   assert.equal(recordReading({ x: { pct: 90, resetsAt: now - 1, at: now - 5 } }, {}, keep, now), null); // window over
+  // both sessions keep writing: the higher figure stays
+  for (let m = 1; m <= 60; m += 3) recordReading(s, { pct: m % 2 ? 48 : 70, resetsAt: R, at: now + m * 60e3 }, keep, now + m * 60e3);
+  assert.equal(recordReading(s, {}, keep, now + 61 * 60e3).pct, 70);
+});
+
+test('usage: a reset granted mid-week shows once it has lasted 20 minutes (same reset time, lower figure)', async () => {
+  const { recordReading } = await import('../server/ai/usage.js');
+  const t0 = Date.now();
+  const R = t0 + 40 * 3600e3;
+  const s = {};
+  recordReading(s, { pct: 98, resetsAt: R, at: t0 }, Infinity, t0);
+  assert.equal(recordReading(s, { pct: 3, resetsAt: R, at: t0 + 5 * 60e3 }, Infinity, t0 + 5 * 60e3).pct, 98, 'a short dip may be the other session');
+  assert.equal(recordReading(s, { pct: 4, resetsAt: R, at: t0 + 21 * 60e3 }, Infinity, t0 + 21 * 60e3).pct, 4);
+  assert.equal(recordReading(s, {}, Infinity, t0 + 9 * 3600e3).pct, 4, 'and stays without new readings');
+  assert.equal(JSON.stringify(s).length < 400, true, 'old readings are dropped');
+  // a reset that moves the window: the old window stops being reported and goes after 20 minutes
+  const s2 = {};
+  recordReading(s2, { pct: 97, resetsAt: R, at: t0 }, Infinity, t0);
+  assert.equal(recordReading(s2, { pct: 2, resetsAt: R + 5 * 86400e3, at: t0 + 30 * 60e3 }, Infinity, t0 + 30 * 60e3).pct, 2);
+  // a store written by 0.5.0 (the highest reading ever, no history) gives way to the first fresh reading
+  const old = { [R]: { pct: 98, resetsAt: R, at: t0 } };
+  assert.equal(recordReading(old, {}, Infinity, t0).pct, 98, 'kept while nothing new comes');
+  assert.equal(recordReading(old, { pct: 58, resetsAt: R, at: t0 + 1000 }, Infinity, t0 + 1000).pct, 58);
 });
 
 test('data folder: a git clone keeps <clone>/data, an npm install uses ~/.pilotage', async () => {

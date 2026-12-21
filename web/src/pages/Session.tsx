@@ -1,7 +1,7 @@
 // Session detail: continue the work (phone-first), read the summary, then the conversation at its latest turn.
 // Blueprint: docs/DESIGN.md §8 "Session".
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Bot, ChevronLeft, Copy, Eye, EyeOff, MessageSquareOff, Pencil, Split } from 'lucide-react';
 import { api, ApiError, useInvalidate, useSession } from '../api';
 import { liveLabel, liveState } from '../components/cards';
@@ -207,6 +207,10 @@ function Loading() {
 
 function SessionView({ s }: { s: SessionDetail }) {
   const phone = useMedia();
+  // ?turn=<i>: open the conversation at that turn (links from the Map and Related work)
+  const [params] = useSearchParams();
+  const turnParam = params.get('turn');
+  const focusTurn = turnParam && /^\d{1,7}$/.test(turnParam) ? Number(turnParam) : null;
   const set = useSessionActions(s);
   const [editing, setEditing] = useState(false);
   const headRef = useRef<HTMLDivElement>(null);
@@ -261,7 +265,7 @@ function SessionView({ s }: { s: SessionDetail }) {
       <div className="grid-main sx-grid">
         <div className="stack-lg sx-main">
           {showSummary && <SessionSummary s={s} collapsible />}
-          <Conversation s={s} />
+          <Conversation key={focusTurn ?? 'latest'} s={s} focusTurn={focusTurn} />
         </div>
         <SessionDetails s={s} />
       </div>

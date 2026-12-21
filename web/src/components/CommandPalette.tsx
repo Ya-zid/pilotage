@@ -53,7 +53,7 @@ export function CommandPalette() {
       { key: 'projects', icon: <FolderKanban size={16} />, title: 'Projects', also: 'repos folders workspaces', group: 'Go to', run: () => go('/projects') },
       { key: 'ideas', icon: <Lightbulb size={16} />, title: 'Ideas', group: 'Go to', run: () => go('/ideas') },
       { key: 'possible', icon: <Sparkles size={16} />, title: 'Possible projects', also: 'scout spin-off spinoff candidates', group: 'Go to', run: () => go('/ideas') },
-      { key: 'map', icon: <Network size={16} />, title: 'Map', also: 'mind map graph links connections obsidian', group: 'Go to', run: () => go('/map') },
+      { key: 'map', icon: <Network size={16} />, title: 'Map', also: 'related work connected linked links where did i work on this earlier find chat resume context graph', group: 'Go to', run: () => go('/map') },
       { key: 'history', icon: <History size={16} />, title: 'History', also: 'timeline activity heatmap streak', group: 'Go to', run: () => go('/history') },
       { key: 'portfolio', icon: <Briefcase size={16} />, title: 'Portfolio & CV', group: 'Go to', run: () => go('/portfolio') },
       { key: 'settings', icon: <Settings size={16} />, title: 'Settings', also: 'phone pairing devices ai usage limits', group: 'Go to', run: () => go('/settings') },

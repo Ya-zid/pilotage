@@ -816,6 +816,17 @@ export class SessionIndex extends EventEmitter {
     return turns;
   }
 
+  /** Like loadTurns, without putting them in the cache: for reads over every session (server/related.js), which would
+   * otherwise push out the sessions the pages are showing. */
+  peekTurns(id) {
+    if (this.pendingTurns.has(id)) return this.pendingTurns.get(id);
+    if (this.turnCache.has(id)) return this.turnCache.get(id);
+    const t = readJSONSync(this.turnsFile(id), null);
+    if (Array.isArray(t) && t.length) return t;
+    const h = this.history.get(id);
+    return h ? h.prompts.map((x) => ({ t: x.t, o: 'h', p: x.p, off: -1, a: '', at: 0, n: 0, e: x.t })) : [];
+  }
+
   isInternal(cwd) {
     return !cwd || isInternalPath(cwd);
   }

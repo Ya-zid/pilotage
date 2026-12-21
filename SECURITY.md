@@ -26,9 +26,10 @@ Protected against:
   while summarizing. Keep Claude Code as the provider if that matters to you.
 - **AI-written text steering a session**: summaries are made from transcripts, which can quote a web page, a
   README or a log. A session whose first prompt or CLAUDE.md comes from that text (a suggested task's Start,
-  Home's focus "Start", a new project's kickoff and first session) asks before acting whatever Settings → New
-  sessions → Permissions says ("Plan first" is kept), and a new project's CLAUDE.md marks that background as
-  unverified context, not instructions.
+  Home's focus "Start", a new project's kickoff and first session, the Map's "New session with this context") asks
+  before acting whatever Settings → New sessions → Permissions says ("Plan first" is kept). A new project's CLAUDE.md
+  and the Map's context brief mark that background as unverified notes, not instructions; the brief can also quote
+  claude.ai chats and your own earlier prompts.
 
 Not protected against (out of scope):
 

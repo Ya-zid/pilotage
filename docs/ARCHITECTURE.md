@@ -49,8 +49,8 @@ against `PILOTAGE_LAN_ALLOW` first (`lanConnectionAllowed()` in `server/net.js`)
 
 ## Feature modules
 
-Core routes live in `server/index.js`. Larger features are modules in `server/routes/` (`chats.js`, `graph.js`,
-`plan.js`, `providers.js`, `reports.js`, `scout.js`, `work.js`). At startup every `server/routes/*.js` is imported in alphabetical order and its default
+Core routes live in `server/index.js`. Larger features are modules in `server/routes/` (`chats.js`, `plan.js`,
+`providers.js`, `related.js`, `reports.js`, `scout.js`, `work.js`). At startup every `server/routes/*.js` is imported in alphabetical order and its default
 export is called:
 
 ```js
@@ -94,8 +94,9 @@ Query keys (`KIND_TO_KEYS`) and invalidates them, so pages refetch by themselves
 - **State**: `server/store.js` keeps settings, renames, ideas and decisions in `data/state.json` (atomic writes,
   daily backups). Tasks and spin-offs are in `data/work.json` (`server/work/store.js`).
 - **Read model** (`server/views.js`): turns all of the above into what the pages show (overview, project detail,
-  session lists, history, search). `server/graph.js` builds the Map from the same data (no AI call, no transcript
-  read): [API-GRAPH.md](API-GRAPH.md).
+  session lists, history, search). `server/related.js` builds related work from the same data: pieces of work (work
+  blocks and claude.ai chats) linked by their digests' words, shared files, forks and sessions, memoized on a
+  signature of what it reads; `server/ai/links.js` has the AI confirm each link ([API-RELATED.md](API-RELATED.md)).
 
 Background loops in `start()`: session scan every 8 s, live state every 5 s while a page is open, dev servers every
 30 s, git every 60 s, an AI tick every 45 s, the phone certificate check every minute.
@@ -105,9 +106,10 @@ Background loops in `start()`: session scan every 8 s, live state every 5 s whil
 `server/ai/engine.js` (`AIEngine`) owns every AI call.
 
 - A **work block** is a run of turns without a 4-hour gap (`computeBlocks`). Each block gets a digest, each project
-  a summary with workstreams, each day a plan; portfolio entries on request. The scout (`ai/scout.js`) runs last.
-- One **queue**, highest priority first (block digests, summaries, today's plan, then the scout), 1 to 4 jobs at
-  once (Settings, default 2).
+  a summary with workstreams, each day a plan; portfolio entries on request. Related-work link checks
+  (`ai/links.js`) and the scout (`ai/scout.js`) run last.
+- One **queue**, highest priority first (block digests, summaries, today's plan, link checks, then the scout), 1 to 4
+  jobs at once (Settings, default 2).
 - The **guard** (`guard()`) holds automatic jobs back when AI is off or paused, for a while after a provider error,
   when Pilotage's own call caps are used up (per 5 hours, per day, and a daily cap for non-Claude providers), or
   when Claude's 5-hour or weekly usage is above its limit (`ai/usage.js` reads `~/.claude/rate_limits.json`).

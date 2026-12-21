@@ -3,9 +3,9 @@
 // ===================
 //
 // Builds a fake, self-contained world for Pilotage: a fictional developer ("Alex Rivera") with 8 projects in 4
-// workspaces, ~6 weeks of Claude Code and Codex sessions, AI summaries, tasks, possible projects and a few sessions
-// that are "running" right now. Use it for screenshots, UI work and trying Pilotage without your own data.
-// Everything in it is made up (the content lives in world.mjs).
+// workspaces, ~6 weeks of Claude Code and Codex sessions, AI summaries, the AI's verdicts on some related-work links,
+// tasks, possible projects and a few sessions that are "running" right now. Use it for screenshots, UI work and trying
+// Pilotage without your own data. Everything in it is made up (the content lives in world.mjs).
 //
 //   scripts/demo/run-demo.sh          build a fresh world and start Pilotage on it (port 4963, no AI calls)
 //   scripts/demo/stop-demo.sh         stop that server and the fake running sessions
@@ -602,6 +602,8 @@ const { parseCodexFile } = await imp('server/sources/harness/codex.js');
 const { computeBlocks } = await imp('server/ai/engine.js');
 const { hash, clip, redact } = await imp('server/util.js');
 const { normText } = await imp('server/work/extract.js');
+const { textHashOf, pairHashOf, pairKey } = await imp('server/related.js');
+const { VERDICT_V } = await imp('server/ai/links.js');
 
 const PRIMARY = new Set(['h', 's', 'p']);
 function blockHash(b, turns) {
@@ -701,16 +703,34 @@ for (const [name, S] of Object.entries(W.SCOUT)) {
   };
 }
 
+// The AI link checks' verdicts (W.LINKS), with the hashes Pilotage computes from the same digests and chats.
+const chatOf = Object.fromEntries(W.CHATS.map((c) => [c.uuid, { uuid: c.uuid, name: c.name, firstPrompt: c.first, lastPrompt: c.last }]));
+const byTitle = Object.fromEntries([...all, ...archived.filter((a) => a.d)].map((s) => [s.d?.title, s]));
+const end = (ref) => {
+  if (chatOf[ref]) return { id: `c:${ref}`, h: textHashOf({ chat: chatOf[ref] }) };
+  const s = ref.startsWith('title:') ? byTitle[ref.slice(6)] : keyOf[ref] || all.find((x) => x.key === ref);
+  if (!s || !blockOf[s.key]) throw new Error(`W.LINKS: no session or chat ${ref}`);
+  return { id: `b:${blockOf[s.key]}`, h: textHashOf({ digest: s.d }) };
+};
+const links = {};
+W.LINKS.forEach(([a, b, ok, reason], i) => {
+  const x = end(a);
+  const y = end(b);
+  links[pairKey(x.id, y.id)] = { h: pairHashOf(x.id, x.h, y.id, y.h), ok, reason, at: NOW - (3 * 60 + i * 7) * MIN, model: 'claude-haiku-5-5', v: VERDICT_V };
+});
+
 writeJSON(path.join(DATA, 'ai.json'), {
   blocks,
   projects,
   daily,
   cv: {},
-  stats: { calls: 268, cost: 0, errors: 1, lastError: null, lastRunAt: dailyAt, byKind: { digest: 214, brief: 41, daily: 9, scout: 4 } },
+  stats: { calls: 270, cost: 0, errors: 1, lastError: null, lastRunAt: dailyAt, byKind: { digest: 214, brief: 41, daily: 9, scout: 4, links: 2 } },
   callLog: [],
   dailyFail: null,
   scout,
   scoutAutoLog: [],
+  links,
+  linksAutoLog: [],
 });
 
 // ------------------------------------------------------------------------------------------------ state.json, secrets.json, work.json

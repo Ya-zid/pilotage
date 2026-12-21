@@ -1,7 +1,8 @@
 // Turns raw sessions into "work blocks" (a stretch of prompts without a long break),
 // summarizes each block with a cheap model, then writes project briefs (with threads),
 // a daily brief and CV text. Everything is cached in data/ai.json and only redone
-// when its input changes. The project scout (ai/scout.js, attached as this.scout by routes/scout.js) runs last.
+// when its input changes. Related-work link checks (ai/links.js, attached as this.links by routes/related.js) and
+// the project scout (ai/scout.js, attached as this.scout by routes/scout.js) run last.
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -329,6 +330,9 @@ export class AIEngine extends EventEmitter {
       dailyFail: saved.dailyFail || null,
       scout: saved.scout || {}, // project scout (ai/scout.js): projectPath -> {at, hash, model, candidates[]}
       scoutAutoLog: Array.isArray(saved.scoutAutoLog) ? saved.scoutAutoLog : [], // automatic scout attempts (daily cap)
+      links: saved.links && typeof saved.links === 'object' && !Array.isArray(saved.links) ? saved.links : {}, // related-work link checks (ai/links.js)
+      linksAutoLog: Array.isArray(saved.linksAutoLog) ? saved.linksAutoLog : [],
+      linksLookLog: Array.isArray(saved.linksLookLog) ? saved.linksLookLog : [], // looks that ran (ai/links.js lookJob)
     };
     this.queue = [];
     this.queued = new Set();
@@ -933,6 +937,12 @@ export class AIEngine extends EventEmitter {
     const now = Date.now();
     this.state.callLog = (this.state.callLog || []).filter((t) => now - t < 24 * 3600e3);
     this.state.callLog.push(now);
+    return now;
+  }
+
+  unnoteCall(at) {
+    const i = (this.state.callLog || []).lastIndexOf(at);
+    if (i >= 0) this.state.callLog.splice(i, 1);
   }
 
   callBudget() {
@@ -1039,6 +1049,15 @@ export class AIEngine extends EventEmitter {
           label: 'Daily brief',
         });
       }
+      // Related-work link checks (ai/links.js, attached by routes/related.js): they read the digests, so they wait
+      // for them and for the briefs; before the scout.
+      if (briefs.length === 0 && this.links) {
+        try {
+          for (const job of this.links.autoJobs()) if (!this.enqueue(job)) this.links.inFlight?.delete(job.id);
+        } catch (e) {
+          log.warn('link check scheduling failed', e.message);
+        }
+      }
       // Lowest priority: the project scout, once digests and briefs are caught up (it reads them).
       if (briefs.length === 0 && this.scout) {
         try {
@@ -1064,11 +1083,13 @@ export class AIEngine extends EventEmitter {
       this.queued.delete(job.id);
       this.running.set(job.id, { ...job, startedAt: Date.now() });
       this.emit('changed', { kind: 'queue' });
-      this.noteCall();
+      const callAt = this.noteCall();
       Promise.resolve()
         .then(() => job.run()) // a synchronous throw inside run() must not leave the job stuck in `running`
         .then((r) => {
-          this.recordStats(job.kind, r);
+          // A job that found nothing to do (r.skipped) made no call: it gives its slot in the call caps back.
+          if (r && r.skipped) this.unnoteCall(callAt);
+          else this.recordStats(job.kind, r);
         })
         .catch((e) => {
           const s = this.state.stats;

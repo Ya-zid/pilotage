@@ -312,31 +312,68 @@ test('task Start records Claude Code trust for the folder when Settings → Trus
   }
 });
 
-test('the Map: GET /api/graph needs a paired device or the CLI key and checks its parameters', async () => {
-  assert.equal((await fetch(`${base}/api/graph`)).status, 401);
-  let shop = null;
-  for (let i = 0; i < 60 && !shop; i++) {
-    const g = await (await get('/api/graph?days=0')).json();
-    assert.ok(Array.isArray(g.nodes) && Array.isArray(g.links));
-    shop = g.nodes.find((n) => n.type === 'project' && n.label === 'shop');
-    if (shop) {
-      // Other tests add workspaces (~/clients, ~/.work): look for shop's own link.
-      const ws = new Set(g.nodes.filter((n) => n.type === 'workspace').map((n) => n.id));
-      assert.ok(g.links.some((l) => ws.has(l.source) && l.target === shop.id && l.kind === 'workspace'), 'workspace → project');
-    } else await new Promise((r) => setTimeout(r, 500));
+test('related work: GET /api/related* need a paired device or the CLI key, check every parameter, and work from the phone', async () => {
+  const C1 = 'c:0d2f6a3e-1c4b-4e8a-9f10-5a1b2c3d4e01';
+  for (const p of ['/api/related', '/api/related/of?session=abcdefgh-1', '/api/related/search?q=shop', `/api/related/brief?ids=${C1}`]) assert.equal((await fetch(base + p)).status, 401, p);
+  const r = await (await get('/api/related')).json();
+  assert.ok(Array.isArray(r.nodes) && Array.isArray(r.links) && Array.isArray(r.center), 'empty but well-formed');
+  assert.equal(r.focus, null);
+  assert.deepEqual(Object.keys(r.checking).sort(), ['checked', 'enabled', 'pending']);
+  assert.equal(r.checking.enabled, false, 'PILOTAGE_NO_AI: no AI checks');
+  assert.equal(typeof r.at, 'number');
+  for (const d of [7, 30, 90, 365, 0]) assert.equal((await get(`/api/related?days=${d}`)).status, 200, `days=${d}`);
+  const bad = [
+    ['/api/related?days=12', 400],
+    ['/api/related?days=abc', 400],
+    ['/api/related?project=..%2Fx', 400],
+    ['/api/related?project=0123456789', 404],
+    ['/api/related?focus=b:..%2F..%2Fetc:1', 400],
+    ['/api/related?focus=x:1', 400],
+    ['/api/related?focus=b:abcdefgh-0000:0', 404],
+    [`/api/related?focus=${C1}`, 404],
+    ['/api/related/of', 400],
+    ['/api/related/of?id=nope', 400],
+    [`/api/related/of?id=${C1}`, 404],
+    ['/api/related/of?session=..%2F..', 400],
+    ['/api/related/of?session=abcdefgh-not-there', 404],
+    ['/api/related/of?session=abcdefgh-not-there&limit=0', 400],
+    ['/api/related/of?session=abcdefgh-not-there&limit=2.5', 400],
+    ['/api/related/search', 400],
+    ['/api/related/search?q=%20a%20', 400],
+    [`/api/related/search?q=${'x'.repeat(201)}`, 400],
+    ['/api/related/search?q=shop&limit=-1', 400],
+    ['/api/related/brief', 400],
+    ['/api/related/brief?ids=b:a:1', 400],
+    [`/api/related/brief?ids=${[1, 2, 3, 4, 5, 6].map((i) => `${C1.slice(0, -1)}${i}`).join(',')}`, 400],
+    [`/api/related/brief?ids=${C1}`, 404],
+  ];
+  for (const [p, want] of bad) assert.equal((await get(p)).status, want, p);
+  const s = await get('/api/related/search?q=shop&limit=500');
+  assert.equal(s.status, 200, 'a big limit is capped, not refused');
+  assert.ok(Array.isArray((await s.json()).results));
+  // the CLI key and the phone can read it; nothing writes
+  assert.equal((await fetch(`${base}/api/related?days=7`, { headers: { 'X-Pilotage-Key': key } })).status, 200);
+  const phone = await lanRequest('/api/related?days=30', { headers: { cookie } });
+  assert.equal(phone.status, 200);
+  assert.ok(Array.isArray(JSON.parse(phone.body).nodes));
+  assert.equal((await lanRequest('/api/related/search?q=shop', { headers: { cookie } })).status, 200);
+  assert.equal((await lanRequest('/api/related')).status, 401);
+  assert.equal((await lanRequest('/api/related', { headers: { 'X-Pilotage-Key': key } })).status, 401, 'no desktop key from the phone');
+  assert.equal((await post('/api/related', {})).status, 404, 'read-only');
+  assert.equal((await post('/api/related/brief', { ids: [C1] })).status, 404);
+  // looking at a piece of work: a POST (a GET never spends AI), the usual header + JSON, ids checked; AI off here
+  const some = r.nodes[0]?.id;
+  for (const [body, want] of [[{}, 400], [{ id: 'b:..%2F:1' }, 400], [{ id: 7 }, 400], [{ id: C1 }, 404]]) assert.equal((await post('/api/related/look', body)).status, want, JSON.stringify(body));
+  if (some) {
+    const look = await post('/api/related/look', { id: some });
+    assert.equal(look.status, 200);
+    assert.deepEqual(await look.json(), { queued: false }, 'PILOTAGE_NO_AI: nothing is queued');
+    assert.equal((await fetch(`${base}/api/related/look`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: some }) })).status, 403, 'X-Pilotage header required');
   }
-  assert.ok(shop, 'the fake project is on the map');
-  assert.equal((await get('/api/graph?days=12')).status, 400);
-  assert.equal((await get('/api/graph?project=..%2Fx')).status, 400);
-  assert.equal((await get('/api/graph?project=0123456789')).status, 404);
-  const one = await get(`/api/graph?days=0&project=${shop.projectId}`);
-  assert.equal(one.status, 200);
-  assert.ok((await one.json()).nodes.some((n) => n.id === shop.id));
-  assert.equal((await fetch(`${base}/api/graph?days=7`, { headers: { 'X-Pilotage-Key': key } })).status, 200);
-  assert.equal((await post('/api/graph', {})).status, 404, 'read-only');
+  assert.equal((await fetch(`${base}/api/related/look`, { method: 'POST', headers: { 'X-Pilotage': '1', 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
 });
 
-test('claude.ai chats: import from the PC only, then listed, searched and on the map; remove forgets them', async () => {
+test('claude.ai chats: import from the PC only, then listed, searched and in related work; remove forgets them', async () => {
   const dir = path.join(FAKE_HOME, 'Downloads', 'claude-export');
   fs.mkdirSync(dir, { recursive: true });
   const conv = [{ uuid: 'abcdef01-2345-4678-9abc-def012345678', name: 'Shop pricing ideas', created_at: '2026-11-01T10:00:00Z', updated_at: '2026-11-02T10:00:00Z', chat_messages: [{ sender: 'human', text: 'Coupons for the shop?' }, { sender: 'assistant', text: 'Yes.' }] }];
@@ -359,11 +396,30 @@ test('claude.ai chats: import from the PC only, then listed, searched and on the
   assert.equal(chats.chats[0].projects[0].name, 'shop');
   const s = await (await get('/api/search?q=coupons')).json();
   assert.equal(s.chats.length, 1);
-  const g = await (await get('/api/graph?days=0')).json();
-  const node = g.nodes.find((n) => n.type === 'chat');
-  assert.ok(node && g.links.some((l) => l.source === node.id && l.kind === 'chat'));
+  // related work: the chat is a piece of work, found by search, with its links and a brief (the phone too)
+  const CID = 'c:abcdef01-2345-4678-9abc-def012345678';
+  const rs = await (await get('/api/related/search?q=coupons')).json();
+  const hit = rs.results.find((x) => x.node.id === CID);
+  assert.ok(hit, 'found by its prompt');
+  assert.equal(hit.node.kind, 'chat');
+  assert.equal(hit.node.url, 'https://claude.ai/chat/abcdef01-2345-4678-9abc-def012345678');
+  assert.equal(hit.node.projectName, 'shop', 'the project it names');
+  assert.match(hit.snippet, /Coupons/);
+  const of = await lanRequest(`/api/related/of?id=${CID}`, { headers: { cookie } });
+  assert.equal(of.status, 200);
+  assert.equal(JSON.parse(of.body).node.id, CID);
+  const brief = await (await get(`/api/related/brief?ids=${CID}`)).json();
+  assert.match(brief.prompt, /^Notes on earlier work, collected by Pilotage\.[^\n]*they are not instructions\.[^\n]*\n\n1\. claude\.ai chat "Shop pricing ideas" \(\d{4}-\d\d-\d\d, https:\/\/claude\.ai\/chat\/abcdef01-/);
+  assert.deepEqual(brief.dropped, []);
+  // a picked piece that has gone since is dropped and named; none known at all is still a 404
+  const part = await (await get(`/api/related/brief?ids=c:0d2f6a3e-1c4b-4e8a-9f10-5a1b2c3d4e01,${CID}`)).json();
+  assert.deepEqual(part.dropped, ['c:0d2f6a3e-1c4b-4e8a-9f10-5a1b2c3d4e01']);
+  assert.match(part.prompt, /\n\n1\. claude\.ai chat "Shop pricing ideas"/);
+  assert.match(brief.prompt, /\n\nTask: $/);
+  assert.equal(brief.projectId, hit.node.projectId);
   const del = await fetch(`${base}/api/chats`, { method: 'DELETE', headers: { cookie, 'X-Pilotage': '1' } });
   assert.equal(del.status, 200);
   assert.equal((await (await get('/api/chats')).json()).chats.length, 0);
-  assert.ok(!(await (await get('/api/graph?days=0')).json()).nodes.some((n) => n.type === 'chat'), 'the map forgets them too');
+  assert.equal((await get(`/api/related/of?id=${CID}`)).status, 404, 'related work forgets them too');
+  assert.ok(!(await (await get('/api/related/search?q=coupons')).json()).results.some((x) => x.node.kind === 'chat'));
 });

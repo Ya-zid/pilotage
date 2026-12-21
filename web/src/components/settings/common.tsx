@@ -108,7 +108,7 @@ export function friendlyAiError(msg: string | null | undefined): string {
 
 /** What a queued AI job is, in words. */
 export function jobLabel(kind: string, label?: string) {
-  const k: Record<string, string> = { block: 'Session summary', brief: 'Project summary', daily: 'Today’s plan', cv: 'CV entry', work: 'Suggested tasks', handoff: 'Project setup', scout: 'Possible projects' };
+  const k: Record<string, string> = { block: 'Session summary', brief: 'Project summary', daily: 'Today’s plan', cv: 'CV entry', work: 'Suggested tasks', handoff: 'Project setup', scout: 'Possible projects', links: 'Related work' };
   const what = k[kind] || cap(kind);
   return label ? `${what} · ${label}` : what;
 }
@@ -116,7 +116,7 @@ export function jobLabel(kind: string, label?: string) {
 /** "a session summary" etc. for the last-error line. */
 export function jobPhrase(job: string | undefined) {
   const k = (job || '').split(':')[0];
-  return ({ block: 'a session summary', brief: 'a project summary', daily: "today's plan", cv: 'a CV entry', test: 'a provider test', scout: 'the possible-projects scan' } as Record<string, string>)[k] || null;
+  return ({ block: 'a session summary', brief: 'a project summary', daily: "today's plan", cv: 'a CV entry', test: 'a provider test', scout: 'the possible-projects scan', links: 'the related-work check' } as Record<string, string>)[k] || null;
 }
 
 /** PATCH /api/settings with an optimistic update; sends only the changed sub-object. */

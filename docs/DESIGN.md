@@ -409,6 +409,10 @@ holds: docs/SIMPLIFY.md; the visual recipe per page is below.
 - Header meta: project · branch (if not main/master) · last active. **One** primary button: Open in Claude app when
   running, else Resume. Spin off and per-block task chips live in ⋯.
 - Summary folded by default (PC too); "Files edited most" and "Tools" share one "Details" fold.
+- Rail, first: **Related work** (only when there is some): five rows like the Map's (dot · title · "project · why" ·
+  when) opening the other session at that block or the chat in claude.ai; "Map" focuses the map on this session;
+  footer "New session with this context" (this session's latest work + those pieces). `?turn=<i>` opens the
+  conversation at that turn (its work block lit for a moment).
 - Phone: a compact floating pill button (bottom right, above the tab bar) instead of a full-width sticky bar.
 
 ### Projects `/projects`
@@ -432,19 +436,30 @@ holds: docs/SIMPLIFY.md; the visual recipe per page is below.
   actions "Make it a project" + ⋯.
 
 ### Map `/map`
+- **What it answers**: "what's connected to what I'm doing now?" and "where did I already work on this?". Its nodes are
+  pieces of work (work blocks of sessions, claude.ai chats), never folders; links say why (docs/API-RELATED.md).
 - **Header**: "Map"; actions: the period `SegmentedControl` (7 d · 30 d · 90 d · 1 y · All; in the toolbar on phone).
-  Toolbar: "Find on the map…" (typing highlights the hits and centres the best one; Enter walks through them and opens
-  each), project `select`. Below, one row of type chips (they are the legend: mark + word + count; tap hides a type).
-- **Stage**: one card, the SVG map (drag to pan, wheel or pinch to zoom, + / − / fit buttons bottom left; arrow keys,
-  + / −, 0 and Enter when the map has focus). Types use the chart hues, each with its own shape (idea = diamond, task =
-  rounded square, file = small square, workspace = ring, the rest circles); a running session gets a green ring. Labels
-  only on large, hovered, selected (and its neighbours) and searched nodes, 12px at any zoom.
-- **Panel** (right, 340px; a bottom sheet above the tab bar on phone): type word, title (status glyph for sessions,
-  workstreams and tasks), one `Meta` line, the fitting action (Open project / session / task…, New session, Resume, Open
-  in claude.ai), Focus on this / Only this project, then its links grouped by type (6 + "Show N more"); a link row
-  selects that node. Esc closes it.
-- What the server left out (`truncated`) is one `.hint` line under the map. Empty: one `EmptyState` (Show all time, or
-  New session + the Guide).
+  Toolbar: "Find earlier work or a chat…" (results drop down: dot, title, project · snippet, when; ↑ ↓ Enter; picking one
+  focuses the map on it), project `select`, "Back to now" while focused.
+- **Stage**: one card, the SVG map (drag to pan, wheel or pinch to zoom, + / − / fit bottom left, a row along the bottom
+  on phone; arrow keys, + / −, 0). The middle is "now" (running sessions and the last 48 h of work, ringed) or the
+  focused piece. Line thickness = how related, dashed = not checked by AI yet, thin grey = the same session going on;
+  links that don't touch the middle stay faint. Node size = prompts, colour = project (eight hues mixed from the tokens,
+  `components/map/related.css`), faded = older, green ring = running, accent check = picked as context. Labels 12px at
+  any zoom, never on top of each other or of a node, always inside the map: selected, hovered and the middle first, then
+  by link strength. Hover a line or a node (tap a line on phone): the reason.
+- **Panel** (right, 360px): nothing selected = **You're on** (the middle) and **Connected** (strongest first); a row is
+  dot · title · "project · why" (the reason may take two lines) · when. A selected node: kind, title (status glyph),
+  one `Meta` line, summary (`ClampText`), Outcome / Next step, then Open session (at the block's turn, `?turn=`) or Open
+  in claude.ai, Resume, Focus here; **Use as context** (five at most); **Linked because** (a row focuses that node).
+  Phone: the "now" list sits under the map; a selected node opens a bottom sheet above the tab bar (and the tray). Esc
+  closes it.
+- Under the map, one line: the legend (line samples and words) and the AI checks note ("AI checks are off…" /
+  "Checking N links…").
+- **Context tray** (floats at the bottom once something is picked): the picks as chips with ×, "N/5 picked", **New
+  session with this context** (accent: the brief from `/api/related/brief`, New session prefilled, asking first), clear.
+- Empty: one `EmptyState` (Show all time, or New session + the Guide); a focus that's gone: "That piece of work isn't on
+  the map" + Back to now.
 
 ### History `/history` (the old Timeline)
 - **Header** + stat row: Active days, Prompts, Commits, Current streak, Longest streak (`StatTile`,

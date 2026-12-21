@@ -35,7 +35,7 @@ export const PRESETS = {
 
 export const SAFE_MODEL = /^[A-Za-z0-9][\w.:/@+-]{0,99}$/;
 const CLAUDE_MODELS = new Set(['haiku', 'sonnet', 'opus', 'fable']);
-const PURPOSE_MODEL = { digest: 'digestModel', brief: 'briefModel', daily: 'briefModel', cv: 'cvModel', scout: 'scoutModel' };
+const PURPOSE_MODEL = { digest: 'digestModel', links: 'digestModel', brief: 'briefModel', daily: 'briefModel', cv: 'cvModel', scout: 'scoutModel' };
 const EFFORTS = new Set(['minimal', 'low', 'medium', 'high']);
 
 // ---------------------------------------------------------------- settings / keys / counters

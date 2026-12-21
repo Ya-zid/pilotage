@@ -1,9 +1,11 @@
 # claude.ai chats: API contract
 
 Your conversations on claude.ai ("online sessions"), from claude.ai's official data export (Settings → Privacy →
-Export data: an e-mail with a zip). Pilotage reads the export once, keeps a compact index, and shows the chats on the
-Map, in Sessions (assistant "claude.ai") and in search. Read-only: nothing is ever sent to claude.ai, and a chat opens
-there (`https://claude.ai/chat/<uuid>`); it can't be resumed in Pilotage.
+Export data: an e-mail with a zip). Pilotage reads the export once, keeps a compact index, and shows the chats in
+related work (the Map), in Sessions (assistant "claude.ai") and in search. Read-only: nothing is ever sent to
+claude.ai, and a chat opens there (`https://claude.ai/chat/<uuid>`); it can't be resumed in Pilotage. With AI on, the
+Map's link checks send a chat's name and its first and last questions to your AI provider
+([API-RELATED.md](API-RELATED.md)); nothing else of a chat leaves the PC.
 
 Server: `server/routes/chats.js` (logic in `server/sources/claude-ai.js`, index in `data/claude-ai.json`, mode 0600).
 Auth/CSRF as every `/api/*` route. Errors are `{ error: string }` with a 4xx status.
@@ -48,8 +50,8 @@ linked from the kept text.
 archive", "No conversations.json in this zip: is it the claude.ai export?", "conversations.json is not valid JSON (...)",
 "conversations.json should hold a list of conversations...", "This zip archive is damaged (...)".
 
-`GET /api/search?q=` adds `chats: ChatSummary[]` (at most 12). `GET /api/graph` adds `chat` nodes and `chat` links
-([API-GRAPH.md](API-GRAPH.md)).
+`GET /api/search?q=` adds `chats: ChatSummary[]` (at most 12). Related work (`/api/related*`) has a node per chat, linked
+to the work it talks about and found by its search ([API-RELATED.md](API-RELATED.md)).
 
 ```ts
 interface ChatSummary {
@@ -76,4 +78,4 @@ interface ChatsStatus {
 
 ## Live updates (SSE)
 
-Import and remove broadcast the kind **`chats`**; `KIND_TO_KEYS` maps it to `chats`, `graph` and `search`.
+Import and remove broadcast the kind **`chats`**; `KIND_TO_KEYS` maps it to `chats`, the related-work queries and `search`.

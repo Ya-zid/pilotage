@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FolderTree, Layers, MessageCircle, Sparkles, SquareTerminal, Users } from 'lucide-react';
-import { api, useInvalidate } from '../../api';
+import { api, useInvalidate, useWsl } from '../../api';
 import { chatsImport, chatsRemove, useChats, useHarnesses } from '../../api-extra';
 import type { Harness, HarnessesPatch, HarnessesResponse, HarnessInfo } from '../../types-extra';
 import { Button, EmptyState, ErrorBox, LoadingCard, Meta, Switch, useToast } from '../ui';
@@ -174,6 +174,7 @@ function ClaudeAiCard() {
   const toast = useToast();
   const inv = useInvalidate();
   const [path, setPath] = useState('');
+  const wsl = useWsl();
   const [busy, setBusy] = useState(false);
   const run = async () => {
     if (!path.trim() || busy) return;
@@ -220,7 +221,7 @@ function ClaudeAiCard() {
           <EmptyState compact title="No export imported yet" body="On claude.ai: Settings → Privacy → Export data. The zip arrives by e-mail." />
         )}
         <SettingRows>
-          <SettingRow stack label="Import an export" htmlFor="claude-ai-path" hint="The zip, the folder you unzipped it to, or its conversations.json: a path on this PC. A newer import replaces this one.">
+          <SettingRow stack label="Import an export" htmlFor="claude-ai-path" hint={`The zip, the folder you unzipped it to, or its conversations.json: a path on this PC${wsl ? ' (in Windows: right-click the zip → Copy as path, and paste it here)' : ''}. A newer import replaces this one.`}>
             <form
               className="row"
               style={{ gap: 8 }}
@@ -229,7 +230,7 @@ function ClaudeAiCard() {
                 run();
               }}
             >
-              <input id="claude-ai-path" className="input mono grow" value={path} onChange={(e) => setPath(e.target.value)} placeholder="~/Downloads/data-2026-11-24.zip" autoComplete="off" spellCheck={false} />
+              <input id="claude-ai-path" className="input mono grow" value={path} onChange={(e) => setPath(e.target.value)} placeholder={wsl ? 'C:\\Users\\you\\Downloads\\data-2026-11-24.zip' : '~/Downloads/data-2026-11-24.zip'} autoComplete="off" spellCheck={false} />
               <Button type="submit" loading={busy} disabled={!path.trim()}>
                 Import
               </Button>
