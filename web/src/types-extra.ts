@@ -1,4 +1,4 @@
-// Types for the work/spin-off and harness/provider APIs (copied from docs/API-WORK.md and docs/API-HARNESS.md).
+// Types for the work/spin-off, harness/provider and claude.ai chat APIs (docs/API-WORK.md, docs/API-HARNESS.md, docs/API-CHATS.md).
 /* eslint-disable */
 
 export type WorkStatus = 'inbox' | 'todo' | 'doing' | 'done' | 'dropped';
@@ -185,3 +185,25 @@ export type ProvidersPatch = {
 // Makes one tiny structured call (expects {"ok":true,"word":"pong"}) and counts as a call.
 export type ProviderTest = { ok: boolean; provider: ProviderId; model: string | null; ms: number; error: string | null; reply: unknown };
 // 409 if a test is already running.
+
+// claude.ai chats (GET /api/chats). Contract: docs/API-CHATS.md.
+export interface ChatSummary {
+  uuid: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: number;
+  humanMessages: number;
+  firstPrompt: string;
+  lastPrompt: string;
+  projects: { id: string; name: string }[];
+  url: string; // https://claude.ai/chat/<uuid>
+}
+export interface ChatsStatus {
+  imported: boolean;
+  count: number;
+  importedAt?: number;
+  source?: { kind: 'zip' | 'folder' | 'file'; from: string };
+  skipped?: number;
+  linked?: number;
+}

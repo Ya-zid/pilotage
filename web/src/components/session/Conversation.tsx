@@ -1,6 +1,7 @@
 // The conversation of a session, newest at the bottom. Opens scrolled to the latest turns, pages backwards with
 // "Load earlier messages", keeps its place when older turns are prepended, follows new turns of a live session
-// while you are at the bottom, and offers "Jump to latest" when you are not.
+// while you are at the bottom, and offers "Jump to latest" when you are not. With `focusTurn` (the page's ?turn=, from
+// the Map and Related work), it opens at that turn instead, loading the older pages it needs.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlarmClock, Archive, ArrowDown, Bot, ChevronRight, Cog, Eye, EyeOff, MessagesSquare, TriangleAlert, Users } from 'lucide-react';
 import { api, useTurnDetail, useTurns } from '../../api';
@@ -273,7 +274,7 @@ function BlockHeader({ b }: { b: BlockView }) {
   const a = fmtDate(b.startAt);
   const z = fmtDate(b.endAt);
   return (
-    <div className="sx-blocksep" role="separator" aria-label={`Work block: ${d?.title || b.fallbackTitle}`}>
+    <div className="sx-blocksep" role="separator" aria-label={`Work block: ${d?.title || b.fallbackTitle}`} data-key={`b${b.key}`}>
       {d ? <StatusIcon status={d.status} /> : <span className="sx-blocksep-dot" />}
       <div className="grow">
         <div className="sx-blocksep-title">{d?.title || b.fallbackTitle}</div>
@@ -329,7 +330,10 @@ function buildItems(turns: Turn[], blocks: BlockView[], showSys: boolean): Item[
   return items;
 }
 
-export function Conversation({ s }: { s: SessionDetail }) {
+const SEEK_PAGE = 300;
+const SEEK_PAGES = 8;
+
+export function Conversation({ s, focusTurn = null }: { s: SessionDetail; focusTurn?: number | null }) {
   const [showSys, setShowSys] = useState(false);
   const latest = useTurns(s.id, undefined, showSys);
   const viewKey = `${s.id}:${showSys ? 1 : 0}`;
@@ -348,6 +352,11 @@ export function Conversation({ s }: { s: SessionDetail }) {
   const lastCount = useRef(0);
   const [away, setAway] = useState(false);
   const [unseen, setUnseen] = useState(0);
+  // Opening at one turn (?turn=): the turn still to reach, how many older pages were fetched for it, and a flag so
+  // the turns those pages add aren't taken for new messages.
+  const seek = useRef<{ turn: number; pages: number; busy: boolean } | null>(focusTurn != null && Number.isFinite(focusTurn) ? { turn: focusTurn, pages: 0, busy: false } : null);
+  const seekMerged = useRef(false);
+  const [seeking, setSeeking] = useState(seek.current != null);
 
   // Merge the latest page (it is refetched live); never drop turns we already have.
   useEffect(() => {
@@ -399,6 +408,11 @@ export function Conversation({ s }: { s: SessionDetail }) {
   // Open at the latest turns; keep the place when older turns are prepended; follow new turns at the bottom.
   useLayoutEffect(() => {
     if (!turns.length) return;
+    if (seekMerged.current) {
+      seekMerged.current = false;
+      lastCount.current = turns.length;
+      return;
+    }
     const a = anchor.current;
     if (a) {
       anchor.current = null;
@@ -430,7 +444,7 @@ export function Conversation({ s }: { s: SessionDetail }) {
     if (initial.current) {
       initial.current = false;
       lastCount.current = turns.length;
-      if (window.location.hash) return;
+      if (window.location.hash || seek.current) return;
       jump();
       // The shell resets the scroll on navigation, and fonts, the summary and replies measuring themselves can
       // shift the layout for a moment: stay pinned to the latest turn until it settles or the user scrolls.
@@ -481,6 +495,63 @@ export function Conversation({ s }: { s: SessionDetail }) {
     }
   };
 
+  // ?turn=: fetch older pages until the turn is in, then bring its work block (or the turn) under the header.
+  useEffect(() => {
+    const sk = seek.current;
+    if (!sk || sk.busy || view.key !== viewKey) return;
+    if (!turns.length) {
+      if (latest.data) {
+        seek.current = null;
+        setSeeking(false);
+      }
+      return;
+    }
+    const first = turns[0];
+    if (first.i > sk.turn && hasMore && sk.pages < SEEK_PAGES) {
+      sk.busy = true;
+      sk.pages++;
+      const key = view.key;
+      api<TurnsPage>(`/api/sessions/${s.id}/turns?limit=${SEEK_PAGE}&before=${first.i}${viewSys ? '&system=1' : ''}`)
+        .then((page) => {
+          sk.busy = false;
+          seekMerged.current = true;
+          setView((v) => {
+            if (v.key !== key) return v;
+            const m = new Map(v.map);
+            for (const t of page.turns) m.set(t.i, t);
+            return { ...v, map: m, more: page.hasMore };
+          });
+        })
+        .catch(() => {
+          seek.current = null;
+          setSeeking(false);
+        });
+      return;
+    }
+    seek.current = null;
+    setSeeking(false);
+    const want = sk.turn;
+    const block = s.blocksDetail.find((b) => want >= b.i0 && want <= b.i1);
+    const t = turns.find((x) => x.i >= want);
+    const find = () => {
+      const q = (k: string) => listRef.current?.querySelector<HTMLElement>(`[data-key="${k}"]`);
+      return (block && q(`b${block.key}`)) || (t && (q(`t${t.i}`) || q(`g${t.i}`))) || null;
+    };
+    const go = () => {
+      const el = find();
+      if (!el || userMoved.current) return;
+      window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 120) });
+    };
+    requestAnimationFrame(() => {
+      go();
+      find()?.classList.add('sx-hit');
+    });
+    // The shell resets the scroll on navigation and replies measure themselves: settle once more. Not cancelled by a
+    // live refetch re-running this effect (go() finds nothing once unmounted, and stops once the user scrolls).
+    window.setTimeout(go, 150);
+    window.setTimeout(go, 500);
+  }, [turns, hasMore, view.key, viewKey, latest.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const total = latest.data?.shown ?? 0;
   // Background events (finished tasks, check-ins) only exist in Claude transcripts.
   const canSys = (s.harness || 'claude') === 'claude' && s.kind !== 'archived';
@@ -527,7 +598,12 @@ export function Conversation({ s }: { s: SessionDetail }) {
     <div className="card sx-conv">
       {head}
       <div className="sx-conv-body" ref={listRef}>
-        {hasMore && (
+        {seeking && (
+          <div className="sx-earlier" aria-live="polite">
+            <Spinner size={13} /> <span className="small faint">Finding that part of the conversation…</span>
+          </div>
+        )}
+        {hasMore && !seeking && (
           <div className="sx-earlier">
             <Button size="sm" loading={olderBusy} onClick={loadOlder}>
               Load earlier messages

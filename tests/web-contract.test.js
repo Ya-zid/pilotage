@@ -114,110 +114,248 @@ test('AI-seeded sessions: Home focus and a new project\'s first session say aiPr
   assert.match(server, /permissionMode: body\.aiPrompt === true \? askFirstMode\(/);
 });
 
-test('the Map: a page in the sidebar, More and the palette, "See on the map" from a project, live refresh', () => {
+test('the Map: a page in the sidebar, More and the palette, "See on the map" from a project, live refresh of related work', () => {
   assert.match(src('main.tsx'), /const MapPage = lazy\(\(\) => import\('\.\/pages\/Map'\)\);/);
   assert.match(src('main.tsx'), /<Route path="map" element=\{<Suspense fallback=\{<LoadingCard \/>\}><MapPage \/><\/Suspense>\} \/>/);
   const layout = src('components/Layout.tsx');
   assert.match(layout, /sub\('\/map', <Network size=\{15\} \/>, 'Map'\)/, 'sidebar');
   assert.match(layout, /const moreActive = \[[^\]]*'\/map'/, 'the More tab lights up on the Map');
   assert.match(src('pages/More.tsx'), /\{ to: '\/map', icon: <Network \/>, label: 'Map' \}/, 'More menu on the phone');
-  assert.match(src('components/CommandPalette.tsx'), /key: 'map'[^\n]*go\('\/map'\)/);
+  assert.match(src('components/CommandPalette.tsx'), /key: 'map'[^\n]*also: '[^']*where did i work on this[^']*'[^\n]*go\('\/map'\)/, 'the palette finds it by what it answers');
   assert.match(src('components/project/ProjectHeader.tsx'), /label: 'See on the map'[^\n]*navigate\(`\/map\?project=\$\{p\.id\}`\)/);
+  // the old folder-tree map is gone, web and types
+  assert.equal(fs.existsSync(path.join(ROOT, 'web', 'src', 'types-map.ts')), false, 'types-map.ts is deleted');
+  for (const f of ['api.ts', 'api-extra.ts', 'pages/Map.tsx', 'components/session/ChatRows.tsx']) assert.doesNotMatch(src(f), /types-map|useGraph|\/api\/graph/, `${f} still uses the old graph`);
   const map = /const KIND_TO_KEYS: Record<string, string\[\]> = \{([\s\S]*?)\n\};/.exec(src('api.ts'))[1];
-  for (const kind of ['sessions', 'projects', 'ai-data', 'ideas', 'work', 'scout']) assert.match(map, new RegExp(`\\b'?${kind}'?: \\[[^\\]]*'graph'`), `${kind} → graph`);
-  assert.match(src('api-extra.ts'), /queryKey: \['graph', days, project \|\| 'all'\]/);
+  assert.doesNotMatch(map, /'graph'/);
+  // new turns, digests and link checks, project names and imported chats all change what is related
+  for (const kind of ['sessions', 'live', 'projects', 'ai-data', 'chats']) assert.match(map, new RegExp(`\\b'?${kind}'?: \\[[^\\]]*'related'`), `${kind} → related`);
+  // the AI link checks are named in Settings → AI like the other jobs
+  const common = src('components/settings/common.tsx');
+  assert.match(common, /links: 'Related work'/);
+  assert.match(common, /links: 'the related-work check'/);
+  const hooks = src('api-extra.ts');
+  assert.match(hooks, /queryKey: \['related', 'map', qs\][^\n]*api<RelatedResponse>\(`\/api\/related\?\$\{qs\}`\)/);
+  assert.match(hooks, /queryKey: \['related', 'of', qs\][^\n]*`\/api\/related\/of\?\$\{qs\}`/);
+  assert.match(hooks, /queryKey: \['related-search', q, limit\][^\n]*`\/api\/related\/search\?q=\$\{encodeURIComponent\(q\)\}/);
+  // Review #4: each related GET can rebuild the server's corpus. Search and the Session card don't follow every new turn
+  // of every live session; they follow AI data, chats and project changes (and the card its own session's blocks).
+  for (const key of ['related-search', 'related-session']) {
+    for (const kind of ['ai-data', 'chats', 'projects']) assert.match(map, new RegExp(`\\b'?${kind}'?: \\[[^\\]]*'${key}'`), `${kind} → ${key}`);
+    for (const kind of ['sessions', 'live']) assert.doesNotMatch(map, new RegExp(`\\b'?${kind}'?: \\[[^\\]]*'${key}'`), `${kind} must not refetch ${key}`);
+  }
+  assert.match(hooks, /queryKey: \['related-session', session, version, limit\]/);
+  // Review #2: no GET spends AI; looking at a node is a POST
+  assert.match(hooks, /export const relatedLook = \(id: string\) => api<RelatedLook>\('\/api\/related\/look', \{ method: 'POST', body: \{ id \} \}\);/);
+  const mapPage = src('pages/Map.tsx');
+  assert.match(mapPage, /for \(const id of \[focus, selected\]\) \{\s*if \(!id \|\| looked\.current\.has\(id\)\) continue;\s*looked\.current\.add\(id\);\s*relatedLook\(id\)\.catch\(\(\) => \{\}\);/, 'a panel or a focus asks once per node per page view, errors ignored');
+  assert.match(hooks, /`\/api\/related\/brief\?ids=\$\{ids\.map\(encodeURIComponent\)\.join\(','\)\}`/);
+  // the README screenshots wait for the new map, not the old one's shapes
+  const shoot = fs.readFileSync(path.join(ROOT, 'scripts', 'demo', 'shoot.mjs'), 'utf8');
+  assert.match(shoot, /waitForSelector\('\.mp-svg \.mp-node'/);
+  assert.match(shoot, /shot\(p\.page, 'phone-map', '\/map', \{ prepare: mapReady \}\)/);
 });
 
-test('the Map: pan and zoom by wheel, pinch and drag; keyboard; panel with the fitting action; tokens only', () => {
+test('the Map: "now" in the middle, reasons on hover and in words, search, focus, context tray; text only, tokens only', () => {
+  const page = src('pages/Map.tsx');
+  assert.match(page, /const focus = isNodeId\(params\.get\('focus'\)\) \? params\.get\('focus'\)! : null;/, 'a focus from the URL is checked before it is sent');
+  assert.match(src('components/map/model.ts'), /export const isNodeId = [^\n]*\/\^b:\[\\w\.-\]\{8,160\}:\\d\{1,6\}\$\/\.test\(s\) \|\| \/\^c:\[A-Za-z0-9-\]\{8,64\}\$\/\.test\(s\)/, 'the same id shapes the server accepts');
+  assert.match(page, /<SearchBox onPick=\{\(n\) => focusOn\(n\.id, n\)\} \/>/, 'picking a search result focuses it');
+  assert.match(page, /Back to now/);
+  assert.match(page, /<CheckingNote checking=\{data\.checking\} \/>/, 'says when AI checks are off or catching up');
+  // Review #12: while AI work is held (paused, usage limit, call cap) it says so instead of "Checking N links"
+  const note = /export function CheckingNote[\s\S]*?\n\}\n/.exec(src('components/map/MapPanel.tsx'))[0];
+  assert.match(note, /if \(checking\.held\)[\s\S]*AI checks are paused: \{heldWhy\(checking\.held\)\}/);
+  assert.ok(note.indexOf('checking.held') < note.indexOf('checking.pending > 0'), 'held wins over "Checking N links"');
+  assert.match(page, /<EmptyState\s+icon=\{<Network \/>\}/, 'an empty state for a new user');
+  assert.match(page, /className="mp-canvas" tabIndex=\{0\} onKeyDown=\{onStageKey\}/, 'the map itself takes the keyboard');
+  assert.match(page, /<NowPanel center=\{centerNodes\} connected=\{connected\}/, 'nothing selected: the list says what now is connected to');
+  assert.match(src('components/map/MapPanel.tsx'), /reason=\{link \? linkReason\(link\) : /, 'each connected row says why');
   const canvas = src('components/map/MapCanvas.tsx');
   assert.match(canvas, /addEventListener\('wheel', onWheel, \{ passive: false \}\)/, 'wheel zoom keeps the page still');
   assert.match(canvas, /if \(pts\.length >= 2 && g\.dist\)/, 'pinch with two pointers');
   assert.match(canvas, /setPointerCapture\(e\.pointerId\)/, 'drag keeps going outside the map');
-  assert.match(canvas, /prefers-reduced-motion: reduce/, 'no animated centering with reduced motion');
-  const page = src('pages/Map.tsx');
-  assert.match(page, /if \(e\.key === 'Enter'\) \{\s*e\.preventDefault\(\);\s*nextHit\(\);/, 'Enter in the search walks the hits');
-  assert.match(page, /canvas\.current\?\.centerOn\(matchList\[0\]\.id\)/, 'typing centres the best hit');
-  assert.match(page, /className="mp-canvas" tabIndex=\{0\} onKeyDown=\{onStageKey\}/, 'the map itself takes the keyboard');
-  assert.match(page, /<EmptyState\s+icon=\{<Network \/>\}/, 'an empty state for a new user');
-  assert.match(page, /setFocus\(\(f\) => \(f === selected \? null : selected\)\)/, 'focus mode');
-  assert.match(page, /leftOut\(data\.truncated\.left\)/, 'what the server left out is said');
+  assert.match(canvas, /prefers-reduced-motion: reduce/, 'no animated fit with reduced motion');
+  assert.match(canvas, /className="mp-hit"/, 'lines have a wide hover target');
+  assert.match(canvas, /<div className="mp-tip-t">\{linkReason\(l\)\}<\/div>/, 'hovering a line says why');
+  assert.match(canvas, /setTip\(\{ kind: 'link', i: g\.link, [^\n]*pinned: true \}\)/, 'tapping a line (phone) says why too');
+  assert.match(canvas, /const pad = narrow\(w\) \? \{ l: 16, r: 16, t: 28, b: 64 \} : \{ l: 72, r: 72, t: 32, b: 32 \};/, 'the fit leaves room for the zoom buttons and the labels');
+  const css = fs.readFileSync(path.join(ROOT, 'web', 'src', 'pages', 'Map.css'), 'utf8');
+  assert.match(css, /\.mp-edge\.unsure \.mp-line \{\s*stroke-dasharray/, 'unconfirmed links are dashed');
+  assert.match(css, /\.mp-edge\.k-continued \.mp-line \{\s*stroke: var\(--text-4\);/, 'the same session going on is a thin grey line');
+  assert.match(css, /\.mp-svg \{[^}]*touch-action: none;/, 'pinch is the map’s, not the browser’s');
+  assert.match(css, /\.mp-panel\.sheet \{[^}]*bottom: calc\(var\(--tabbar-h, 60px\) \+ env\(safe-area-inset-bottom\)\);/, 'phone: the panel is a sheet above the tab bar');
+  assert.match(css, /\.mp-page\.with-tray \.mp-panel\.sheet \{\s*bottom: calc\(var\(--tabbar-h, 60px\) \+ env\(safe-area-inset-bottom\) \+ 116px\);/, '…and above the tray');
+  // Review #14: on a phone the picks stay visible and droppable (a row that scrolls sideways, each with its ✕)
+  const phoneCss = css.slice(css.indexOf('@media (max-width: 860px)'));
+  assert.doesNotMatch(phoneCss, /\.mp-tray-items(,[^{]*)?\s*\{\s*display: none;/, 'the picks are not hidden on a phone');
+  assert.match(phoneCss, /\.mp-tray-items \{\s*flex: 1 1 100%;\s*overflow-x: auto;/);
+  assert.match(phoneCss, /\.mp-tray-x \{\s*width: 36px;\s*height: 36px;/);
+  assert.match(css, /\.mp-zoom \.btn \{\s*width: 40px;\s*height: 40px;/, 'phone tap targets');
+  const rel = fs.readFileSync(path.join(ROOT, 'web', 'src', 'components', 'map', 'related.css'), 'utf8');
+  assert.match(rel, /\.rw-row \{[^}]*min-height: 44px;/, 'related rows are big enough to tap');
+  for (const [f, c] of [['Map.css', css], ['related.css', rel]]) {
+    assert.doesNotMatch(c, /#[0-9a-f]{3,8}\b/i, `${f}: no raw colours`);
+    assert.doesNotMatch(c, /prefers-color-scheme/, `${f}: themes come from the tokens`);
+  }
+  for (let i = 0; i < 8; i++) assert.match(rel, new RegExp(`\\.pc-${i} \\{ --pc: `), `project hue ${i}`);
+  // titles, reasons and summaries come from transcripts and claude.ai: text only
+  const files = ['pages/Map.tsx', 'components/session/RelatedWork.tsx', ...fs.readdirSync(path.join(ROOT, 'web', 'src', 'components', 'map')).filter((f) => /\.tsx?$/.test(f)).map((f) => `components/map/${f}`)];
+  for (const f of files) assert.doesNotMatch(src(f), /dangerouslySetInnerHTML|innerHTML/, `${f} renders text only`);
+});
+
+test('the Map panel: open the session at the block, resume, claude.ai in a new tab, focus, "Use as context" (five at most)', () => {
   const panel = src('components/map/MapPanel.tsx');
   assert.match(panel, /if \(e\.key !== 'Escape' \|\| document\.querySelector\('\.overlay'\)\) return;/, 'Esc closes the panel, not a dialog above it');
-  assert.match(panel, /href=\{n\.href\} target="_blank" rel="noreferrer noopener"/, 'claude.ai opens in a new tab without a referrer');
-  assert.match(panel, /openNewSession\(\{ resumeId: sessionId, projectId: n\.projectId \}\)/, 'Resume');
-  assert.match(panel, /openNewSession\(\{ projectId: n\.projectId \}\)/, 'New session in that project');
-  const css = fs.readFileSync(path.join(ROOT, 'web', 'src', 'pages', 'Map.css'), 'utf8');
-  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'no raw colours');
-  assert.doesNotMatch(css, /prefers-color-scheme/, 'themes come from the tokens');
-  assert.match(css, /\.mp-svg \{[^}]*touch-action: none;/, 'pinch is the map’s, not the browser’s');
-  // Seen in a phone screenshot: the fitted map had no label at all, and the project picker read "All projec".
-  assert.match(canvas, /\(k >= 0\.55 \|\| landmarks <= 24\)/, 'projects and workspaces are named at the phone\'s fit zoom');
-  assert.match(css, /\.mp-select \{[^}]*flex: 1 1 160px;/, 'the picker keeps room for a project name on the phone');
-  // the web types name the same node types the server sends
-  const server = fs.readFileSync(path.join(ROOT, 'server', 'graph.js'), 'utf8');
-  const sent = new Set([...server.matchAll(/type: '(\w+)'/g)].map((m) => m[1]));
-  const known = /export type GraphNodeType = ([^;]+);/.exec(src('types-map.ts'))[1];
-  for (const t of sent) assert.match(known, new RegExp(`'${t}'`), `web type for ${t}`);
+  assert.match(panel, /<a className="btn sm" href=\{chat\} target="_blank" rel="noreferrer noopener">/, 'claude.ai opens in a new tab without a referrer');
+  assert.match(panel, /openNewSession\(\{ resumeId: n\.sessionId, projectId: n\.projectId \|\| undefined \}\)/, 'Resume');
+  assert.match(panel, /<Link className="btn sm" to=\{open\}>\s*Open session/, 'Open session');
+  assert.match(panel, /useRelatedOf\(\{ id: node\.id, limit: 15 \}\)/, '"Linked because" comes from /api/related/of');
+  assert.match(panel, /onClick=\{\(\) => onFocus\(m\.id\)\}/, 'a linked row focuses it');
+  assert.match(panel, /disabled=\{!picked && !canPick\}/, 'no sixth piece');
+  const model = src('components/map/model.ts');
+  assert.match(model, /export const MAX_PICK = 5;/);
+  assert.match(model, /return `\/sessions\/\$\{encodeURIComponent\(n\.sessionId\)\}\$\{typeof n\.turn === 'number' \? `\?turn=\$\{n\.turn\}` : ''\}`;/, 'a block opens at its first turn');
+  assert.match(model, /n\.kind === 'chat' && n\.url && \/\^https:\\\/\\\/claude\\\.ai\\\/\/\.test\(n\.url\)/, 'only claude.ai links are opened');
+  assert.match(src('pages/Map.tsx'), /list\.length >= MAX_PICK \? list : \[\.\.\.list, n\]/, 'the page keeps five at most');
+  // the brief → the New session dialog, prefilled, asking before acting
+  const bits = src('components/map/bits.tsx');
+  assert.match(bits, /const pick = ids\.slice\(0, MAX_PICK\);\s*const r = await relatedBrief\(pick\)/);
+  assert.match(bits, /openNewSession\(\{ projectId: r\.projectId \|\| fallbackProjectId \|\| undefined, prompt: r\.prompt, aiPrompt: true \}\);/);
+  // picks the server no longer knows are left out of the brief (`dropped`): say how many, and the tray forgets them
+  assert.match(bits, /const dropped = \(r\.dropped \|\| \[\]\)\.filter\(\(id\) => id !== optional\);\s*if \(dropped\.length\) \{\s*toast\(`\$\{plural\(dropped\.length, 'picked piece'\)\} left out: no longer on the map`\);\s*onDropped\?\.\(dropped\);/);
+  const tray = src('components/map/ContextTray.tsx');
+  assert.match(tray, /start\(picked\.map\(\(n\) => n\.id\), \{ onDropped: \(ids\) => ids\.forEach\(onRemove\) \}\)/);
+  assert.match(tray, /if \(!picked\.length\) return null;/, 'no tray until something is picked');
+  const search = src('components/map/SearchBox.tsx');
+  assert.match(search, /role="combobox"/);
+  assert.match(search, /e\.key === 'ArrowDown'[\s\S]*e\.key === 'ArrowUp'[\s\S]*e\.key === 'Enter'[\s\S]*if \(show && r\) pick\(r\.node\);/, '↑ ↓ Enter');
 });
 
-test('the Map layout: deterministic, finite, no overlaps, quick for 400 nodes, and a refresh starts where it was', (t) => {
+test('the Session page: "Related work" with reasons and "New session with this context"; ?turn= opens the conversation there', () => {
+  const card = src('components/session/RelatedWork.tsx');
+  assert.match(card, /useSessionRelated\(s\.id, version, SHOWN, s\.kind !== 'automation'\)/);
+  assert.match(card, /const version = `\$\{s\.hidden \? 'h' : ''\}\$\{s\.blocksDetail\.map\(\(b\) => `\$\{b\.i0\}\$\{b\.digest \? 'd' : ''\}`\)\.join\(','\)\}`;/, 'refetched when its own blocks change');
+  assert.match(card, /const SHOWN = 5;/);
+  assert.match(card, /if \(!related\.length\) return null;/, 'hidden when nothing is related');
+  assert.match(card, /reason=\{linkReason\(link\)\}/, 'each row says why');
+  assert.match(card, /const ids = \[\.\.\.\(own \? \[own\] : \[\]\), \.\.\.related\.map\(\(r\) => r\.node\.id\)\]\.slice\(0, MAX_PICK\);/, "this session's latest work leads the brief");
+  assert.match(card, /onClick=\{\(\) => start\(ids, \{ fallbackProjectId: s\.projectId, optional: own \}\)\}/, 'and is left out quietly if the server does not know it');
+  assert.match(src('components/map/bits.tsx'), /e instanceof ApiError && e\.status === 404 && optional && rest\.length && rest\.length < pick\.length\) return relatedBrief\(rest\)/);
+  assert.match(src('components/session/SessionDetails.tsx'), /<div className="sx-rail">\s*<RelatedWork s=\{s\} \/>/);
+  const page = src('pages/Session.tsx');
+  assert.match(page, /const focusTurn = turnParam && \/\^\\d\{1,7\}\$\/\.test\(turnParam\) \? Number\(turnParam\) : null;/);
+  assert.match(page, /<Conversation key=\{focusTurn \?\? 'latest'\} s=\{s\} focusTurn=\{focusTurn\} \/>/);
+  const conv = src('components/session/Conversation.tsx');
+  assert.match(conv, /if \(window\.location\.hash \|\| seek\.current\) return;/, 'no jump to the latest turn while opening at one');
+  assert.match(conv, /turns\?limit=\$\{SEEK_PAGE\}&before=\$\{first\.i\}/, 'older pages until the turn is in');
+  assert.match(conv, /sk\.pages < SEEK_PAGES/, 'and not forever');
+  assert.match(conv, /data-key=\{`b\$\{b\.key\}`\}/, 'the work block header is the target');
+  assert.match(conv, /if \(seekMerged\.current\) \{\s*seekMerged\.current = false;\s*lastCount\.current = turns\.length;\s*return;/, 'older turns are not counted as new messages');
+});
+
+const runTs = (t, script) => {
   const probe = spawnSync(process.execPath, ['--experimental-strip-types', '-e', '1'], { encoding: 'utf8' });
-  if (probe.status !== 0) return t.skip('this Node cannot strip TypeScript types');
-  const script = `
-    import { layoutGraph, radius } from ${JSON.stringify(path.join(ROOT, 'web', 'src', 'components', 'map', 'layout.ts'))};
-    const nodes = [], links = [];
-    for (let w = 0; w < 5; w++) nodes.push({ id: 'ws:' + w, type: 'workspace', weight: 8 });
-    for (let p = 0; p < 40; p++) { nodes.push({ id: 'p:' + p, type: 'project', weight: 1 + (p % 9) }); links.push({ source: 'ws:' + (p % 5), target: 'p:' + p, kind: 'workspace' }); }
-    for (let s = 0; s < 300; s++) { nodes.push({ id: 's:' + s, type: 'session', weight: 1 + (s % 5) }); links.push({ source: 'p:' + (s % 40), target: 's:' + s, kind: 'session' }); }
-    for (let k = 0; k < 55; k++) { nodes.push({ id: 'topic:' + k, type: 'topic', weight: 3 }); for (let j = 0; j < 4; j++) links.push({ source: 's:' + ((k * 7 + j * 13) % 300), target: 'topic:' + k, kind: 'topic' }); }
-    const t0 = performance.now();
-    const a = layoutGraph(nodes, links);
-    const ms = performance.now() - t0;
-    const b = layoutGraph(nodes, links);
-    let same = true, finite = true, overlaps = 0;
-    for (const n of nodes) { const p = a.get(n.id), q = b.get(n.id); if (p.x !== q.x || p.y !== q.y) same = false; if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) finite = false; }
-    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) { const p = a.get(nodes[i].id), q = a.get(nodes[j].id); if (Math.hypot(p.x - q.x, p.y - q.y) < radius(nodes[i]) + radius(nodes[j])) overlaps++; }
-    // one new session on a refresh: everything else barely moves
-    const more = [...nodes, { id: 's:new', type: 'session', weight: 1 }];
-    const c = layoutGraph(more, [...links, { source: 'p:0', target: 's:new', kind: 'session' }], a);
-    let drift = 0; for (const n of nodes) drift = Math.max(drift, Math.hypot(c.get(n.id).x - a.get(n.id).x, c.get(n.id).y - a.get(n.id).y));
-    const near = Math.hypot(c.get('s:new').x - c.get('p:0').x, c.get('s:new').y - c.get('p:0').y);
-    console.log(JSON.stringify({ ms, same, finite, overlaps, drift, near }));
-  `;
+  if (probe.status !== 0) {
+    t.skip('this Node cannot strip TypeScript types');
+    return null;
+  }
   const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout.trim().split('\n').pop());
-  assert.equal(out.same, true, 'the same graph gives the same map');
+  return JSON.parse(r.stdout.trim().split('\n').pop());
+};
+const LAYOUT_TS = JSON.stringify(path.join(ROOT, 'web', 'src', 'components', 'map', 'layout.ts'));
+
+test('the Map layout: the middle in the middle, strong links short, deterministic, no overlaps, quick, shaped like the screen', (t) => {
+  const out = runTs(
+    t,
+    `
+    import { layoutRelated, radius } from ${LAYOUT_TS};
+    let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const nodes = [], links = [], center = [];
+    for (let i = 0; i < 6; i++) { const id = 'b:sessionabc' + (i % 3) + ':' + i * 10; nodes.push({ id, effort: rnd() }); center.push(id); }
+    for (let i = 0; i < 54; i++) {
+      const id = 'b:othersession' + i + ':' + i; nodes.push({ id, effort: rnd() });
+      links.push({ source: center[i % 6], target: id, weight: i % 2 ? 0.9 : 0.2, kind: 'similar' });
+      if (i > 3 && i % 4 === 0) links.push({ source: 'b:othersession' + (i - 3) + ':' + (i - 3), target: id, weight: 0.4, kind: 'similar' });
+    }
+    links.push({ source: center[0], target: center[3], weight: 1, kind: 'continued' });
+    const t0 = performance.now();
+    const a = layoutRelated(nodes, links, center, undefined, { aspect: 1.6 });
+    const ms = performance.now() - t0;
+    const b = layoutRelated([...nodes].reverse(), [...links].reverse(), center, undefined, { aspect: 1.6 });
+    let same = true, finite = true, overlaps = 0;
+    for (const n of nodes) { const p = a.get(n.id), q = b.get(n.id); if (Math.abs(p.x - q.x) > 1e-6 || Math.abs(p.y - q.y) > 1e-6) same = false; if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) finite = false; }
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) { const p = a.get(nodes[i].id), q = a.get(nodes[j].id); if (Math.hypot(p.x - q.x, p.y - q.y) < radius(nodes[i]) + radius(nodes[j])) overlaps++; }
+    const dist = (id) => Math.hypot(a.get(id).x, a.get(id).y);
+    const midMax = Math.max(...center.map(dist));
+    const others = nodes.filter((n) => !center.includes(n.id)).map((n) => dist(n.id)).sort((x, y) => x - y);
+    const len = (l) => Math.hypot(a.get(l.source).x - a.get(l.target).x, a.get(l.source).y - a.get(l.target).y);
+    const avg = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
+    const strong = avg(links.filter((l) => l.weight === 0.9).map(len)), weak = avg(links.filter((l) => l.weight === 0.2).map(len));
+    // one centre: right in the middle
+    const one = layoutRelated(nodes.slice(0, 1).concat(nodes.slice(6, 20)), links.filter((l) => l.source === center[0]), [center[0]]);
+    const oneD = Math.hypot(one.get(center[0]).x, one.get(center[0]).y);
+    // a phone: taller than wide
+    const tall = layoutRelated(nodes, links, center, undefined, { aspect: 0.75 });
+    const box = (m) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of m.values()) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } return { w: x1 - x0, h: y1 - y0 }; };
+    // a refresh with one more node: the rest barely moves
+    const more = [...nodes, { id: 'b:newsession1:0', effort: 0.5 }];
+    const c = layoutRelated(more, [...links, { source: center[1], target: 'b:newsession1:0', weight: 0.8, kind: 'similar' }], center, a, { aspect: 1.6 });
+    let drift = 0; for (const n of nodes) drift = Math.max(drift, Math.hypot(c.get(n.id).x - a.get(n.id).x, c.get(n.id).y - a.get(n.id).y));
+    const near = Math.hypot(c.get('b:newsession1:0').x - c.get(center[1]).x, c.get('b:newsession1:0').y - c.get(center[1]).y);
+    console.log(JSON.stringify({ ms, same, finite, overlaps, midMax, median: others[others.length >> 1], strong, weak, oneD, wide: box(a), tall: box(tall), drift, near }));
+  `,
+  );
+  if (!out) return;
+  assert.equal(out.same, true, 'the same map always looks the same, whatever order the server sends');
   assert.equal(out.finite, true);
   assert.equal(out.overlaps, 0, 'nodes never sit on each other');
-  assert.ok(out.ms < 1500, `400 nodes laid out in ${Math.round(out.ms)} ms`);
+  assert.ok(out.ms < 400, `60 nodes laid out in ${Math.round(out.ms)} ms`);
+  assert.ok(out.oneD < 5, `one middle node sits in the middle (${out.oneD.toFixed(1)})`);
+  assert.ok(out.midMax < out.median, `the middle nodes are nearer the middle than most others (${Math.round(out.midMax)} < ${Math.round(out.median)})`);
+  assert.ok(out.strong < out.weak * 0.75, `strong links are shorter (${Math.round(out.strong)} vs ${Math.round(out.weak)})`);
+  assert.ok(out.wide.w > out.wide.h, 'a wide screen gets a wide map');
+  assert.ok(out.tall.h > out.tall.w, 'a phone gets a tall map');
   assert.ok(out.drift < 60, `a refresh moves known nodes at most a little (${Math.round(out.drift)})`);
-  assert.ok(out.near < 120, `a new node lands next to the node it hangs off (${Math.round(out.near)})`);
+  assert.ok(out.near < 260, `a new node lands near what it is linked to (${Math.round(out.near)})`);
 });
 
-test('the Map labels never pile up: one that would overlap a placed label is left out, the selected one always shows', (t) => {
-  const probe = spawnSync(process.execPath, ['--experimental-strip-types', '-e', '1'], { encoding: 'utf8' });
-  if (probe.status !== 0) return t.skip('this Node cannot strip TypeScript types');
-  const script = `
-    import { placeLabels } from ${JSON.stringify(path.join(ROOT, 'web', 'src', 'components', 'map', 'layout.ts'))};
-    // a zoomed-in cluster: twelve neighbours a few pixels apart, with long names (seen on the demo world)
-    const items = [{ id: 'sel', x: 0, y: 0, r: 8, label: 'invoicely' }];
-    for (let i = 0; i < 12; i++) items.push({ id: 'n' + i, x: (i % 3) * 12, y: Math.floor(i / 3) * 6, r: 4, label: 'Stripe payment links on invoices ' + i });
+test('the Map labels never pile up or cover nodes: each tries four sides, the selected one always shows', (t) => {
+  const out = runTs(
+    t,
+    `
+    import { placeLabels, clipLabel } from ${LAYOUT_TS};
+    // a cluster: twelve neighbours a few pixels apart, with long names
+    const items = [{ id: 'sel', x: 0, y: 0, r: 8, label: 'Waitlist sign-up page', force: true }];
+    for (let i = 0; i < 12; i++) items.push({ id: 'n' + i, x: (i % 3) * 14, y: Math.floor(i / 3) * 8, r: 4, label: 'SMS waitlist alert test, second try ' + i });
     items.push({ id: 'far', x: 900, y: 900, r: 4, label: 'Far away' });
-    const placed = placeLabels(items, 12);
-    const fs = 12, boxes = placed.map((l) => { const w = l.text.length * fs * 0.56 + fs * 0.4; return { x0: l.x - w / 2, x1: l.x + w / 2, y0: l.y - fs * 1.05, y1: l.y + fs * 0.3 }; });
-    let overlaps = 0;
-    for (let i = 2; i < boxes.length; i++) for (let j = 0; j < i; j++) { const a = boxes[i], b = boxes[j]; if (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) overlaps++; }
-    console.log(JSON.stringify({ ids: placed.map((l) => l.id), overlaps }));
-  `;
-  const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script], { encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+    // a node right under 'side' takes the spot below, so its label goes to another side
+    items.push({ id: 'side', x: 400, y: 0, r: 6, label: 'Demo logins' });
+    const nodes = items.map(({ id, x, y, r }) => ({ id, x, y, r })).concat([{ id: 'blocker', x: 400, y: 22, r: 8 }]);
+    const placed = placeLabels(items, 12, nodes);
+    let overlaps = 0, covers = 0;
+    for (let i = 1; i < placed.length; i++) for (let j = 0; j < i; j++) { const a = placed[i].box, b = placed[j].box; if (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) overlaps++; }
+    for (const l of placed.slice(1)) for (const c of nodes) if (c.id !== l.id && c.x + c.r > l.box.x0 && c.x - c.r < l.box.x1 && c.y + c.r > l.box.y0 && c.y - c.r < l.box.y1) covers++;
+    const side = placed.find((l) => l.id === 'side');
+    // near the right edge of the visible map: the label goes to the left of its node instead of running off
+    const area = { x0: -100, y0: -100, x1: 1040, y1: 1000 };
+    const edge = placeLabels([{ id: 'edge', x: 1000, y: 500, r: 6, label: 'Weekly revenue digest in Slack' }], 12, [], 34, area)[0];
+    const forced = placeLabels([{ id: 'f', x: 1035, y: 995, r: 6, label: 'Weekly revenue digest in Slack', force: true }], 12, [], 34, area)[0];
+    console.log(JSON.stringify({ ids: placed.map((l) => l.id), overlaps, covers, side: side && side.anchor + (side.y < 0 ? ':above' : ''), clip: clipLabel('Recruitment module finished and the time-clock connector tools', 34), edge: edge && { anchor: edge.anchor, inside: edge.box.x1 <= area.x1 }, forcedInX: forced && forced.box.x1 <= area.x1 + 1e-9 && forced.box.x0 >= area.x0 }));
+  `,
+  );
+  if (!out) return;
   assert.equal(out.ids[0], 'sel', 'the selected node is named first');
   assert.ok(out.ids.includes('far'), 'a label with room is kept');
-  assert.ok(out.ids.length < 8, `the pile is thinned (${out.ids.length} of 14 kept)`);
-  assert.equal(out.overlaps, 0, 'no label overlaps one placed before it');
-  assert.match(src('components/map/MapCanvas.tsx'), /\{placeLabels\(items, fs\)\.map\(/, 'the canvas draws through placeLabels');
+  assert.ok(out.ids.length < 9, `the pile is thinned (${out.ids.length} of 15 kept)`);
+  assert.equal(out.overlaps, 0, 'no label overlaps another');
+  assert.equal(out.covers, 0, 'no label (but the forced one) covers a node');
+  assert.ok(out.side && out.side !== 'middle', `a label with a node below it moves to another side (${out.side})`);
+  assert.ok(out.clip.length <= 34 && out.clip.endsWith('…'), `long titles are clipped on a word (${out.clip})`);
+  assert.deepEqual(out.edge, { anchor: 'end', inside: true }, 'a label at the edge of the map moves inside it');
+  assert.equal(out.forcedInX, true, 'a forced label slides inside the map');
+  assert.match(src('components/map/MapCanvas.tsx'), /placeLabels\(labelItems\(nodes, links, pos, byId, center, selected, hoverNode, hi\), fs, circles, narrow\(w\) \? 24 : 34, area\)/, 'the canvas places labels inside the visible map');
 });
 
 test('claude.ai chats: imported from Settings → Sources on the PC, read-only in Sessions, search and the palette', () => {
@@ -238,7 +376,7 @@ test('claude.ai chats: imported from Settings → Sources on the PC, read-only i
   assert.match(sessions, /<Section title="claude\.ai chats" count=\{deepChats\.length\}>/, 'search finds chats too');
   assert.match(src('components/CommandPalette.tsx'), /group: 'claude\.ai chats'[^\n]*window\.open\(c\.url, '_blank', 'noopener,noreferrer'\)/);
   const map = /const KIND_TO_KEYS: Record<string, string\[\]> = \{([\s\S]*?)\n\};/.exec(src('api.ts'))[1];
-  assert.match(map, /chats: \['chats', 'graph', 'search'\]/);
+  assert.match(map, /chats: \['chats', 'related', 'related-search', 'related-session', 'search'\]/);
   const route = fs.readFileSync(path.join(ROOT, 'server', 'routes', 'chats.js'), 'utf8');
   assert.match(route, /'\/api\/chats\/import',[\s\S]*?\{ localOnly: true \}/, 'the import route is PC-only on the server too');
 });
@@ -338,4 +476,31 @@ test('Settings → AI: the automatic summary window can be changed, and Run now 
   assert.match(ai, /onCommit=\{\(v\) => setAi\(\{ backfillDays: v \}/);
   assert.match(ai, /Summarize pending work from the last \$\{s\.ai\.backfillDays \?\? 30\} days now/);
   assert.match(fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8'), /clean\.ai\.backfillDays = Math\.max\(1, Math\.min\(3650,/);
+});
+
+test('the Map colours: projects on screen get distinct hues (the middle keeps its own), the same view the same colours', (t) => {
+  const out = runTs(
+    t,
+    `
+    import { assignHues, hueClass } from ${JSON.stringify(path.join(ROOT, 'web', 'src', 'components', 'map', 'model.ts'))};
+    // five projects whose stable indexes collide (3, 3, 3, 5, 11 → 3)
+    const nodes = [
+      { id: 'b:aaaaaaaa:0', projectId: 'p1', projectColor: 3 }, { id: 'b:aaaaaaaa:5', projectId: 'p1', projectColor: 3 },
+      { id: 'b:bbbbbbbb:0', projectId: 'p2', projectColor: 3 }, { id: 'b:cccccccc:0', projectId: 'p3', projectColor: 3 },
+      { id: 'b:dddddddd:0', projectId: 'p4', projectColor: 5 }, { id: 'b:eeeeeeee:0', projectId: 'p5', projectColor: 11 },
+      { id: 'c:chat-without-project', projectId: null },
+    ];
+    const a = assignHues(nodes, ['b:cccccccc:0']);
+    const b = assignHues([...nodes].reverse(), ['b:cccccccc:0']);
+    console.log(JSON.stringify({ a: [...a], same: JSON.stringify([...a].sort()) === JSON.stringify([...b].sort()), none: hueClass(nodes[6], a), mid: a.get('p3'), p4: a.get('p4') }));
+  `,
+  );
+  if (!out) return;
+  const hues = out.a.map(([, c]) => c);
+  assert.equal(new Set(hues).size, hues.length, `five projects, five hues (${hues})`);
+  assert.equal(out.mid, 3, 'the middle’s project keeps its own hue');
+  assert.equal(out.p4, 5, 'a project with a free hue keeps it');
+  assert.equal(out.same, true, 'whatever order the nodes come in');
+  assert.equal(out.none, 'pc-none', 'no project: neutral');
+  assert.match(src('pages/Map.tsx'), /<HueContext\.Provider value=\{hues\}>/, 'dots in the lists use the same hues as the map');
 });

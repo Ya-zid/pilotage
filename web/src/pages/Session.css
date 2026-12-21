@@ -181,6 +181,44 @@
   }
 }
 
+/* a turn opened from a link (?turn=): lit for a moment */
+.sx-hit {
+  border-radius: var(--r-md);
+  animation: sx-hit 2.6s var(--ease) 1;
+}
+@keyframes sx-hit {
+  0%,
+  45% {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 6px var(--accent-soft);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sx-hit {
+    animation: none;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+}
+
+/* ---------- related work (components/session/RelatedWork.tsx; rows in components/map/related.css) ---------- */
+.sx-related .card-body {
+  padding-top: 4px;
+  padding-bottom: 8px;
+}
+.sx-related-rows {
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 860px) {
+  .sx-related .card-foot .btn {
+    min-height: 40px;
+  }
+}
+
 /* ---------- summary ---------- */
 .sx-summary-body {
   display: flex;

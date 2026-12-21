@@ -1,91 +1,144 @@
-// The Map's side panel (a bottom sheet on the phone): what the selected node is, its links, and the fitting action.
-// Esc closes it; Tab goes through its buttons; a link row selects that node, so the map can be walked by keyboard.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// The Map's side panel (a bottom sheet on the phone when a node is selected).
+//  - NowPanel (nothing selected; under the map on a phone): the middle ("You're on") and what it's connected to,
+//    strongest first, with the reason.
+//  - NodePanel: one piece of work or chat: what it was, what came out of it, the fitting actions (Open session at the
+//    block's turn, Resume, Open in claude.ai, Focus here, Use as context) and "Linked because" (GET /api/related/of).
+// Esc closes the node panel (unless a dialog is open above it). Everything is plain text.
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Filter, Focus, Play, RotateCcw, X } from 'lucide-react';
-import type { GraphLink, GraphNode, GraphNodeType } from '../../types-map';
+import { Check, ExternalLink, Focus, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { useRelatedOf } from '../../api-extra';
 import { useApp } from '../AppContext';
-import { Button, IconButton, Meta, StatusIcon } from '../ui';
-import { ago, fmtDateTime } from '../../util';
-import { TYPE_LABEL, TYPE_ORDER, isExternal } from './model';
+import { Button, ClampText, IconButton, Meta, Skeleton, Snippet, StatusIcon } from '../ui';
+import { plural } from '../../util';
+import type { RelatedChecking, RelatedLink, RelatedNode } from '../../types-related';
+import { NodeDot, RelatedRow, When } from './bits';
+import { KIND_LABEL, chatUrl, linkReason, sessionHref } from './model';
 
-const SHOW = 6;
-const TASK_GLYPH: Record<string, string> = { todo: 'todo', doing: 'in_progress' };
+const SHOW = 8;
 
-/** The type's mark (same shape and colour as on the map), for chips, link rows and the panel title. */
-export function TypeMark({ type }: { type: GraphNodeType }) {
-  return <span className={`mp-mark t-${type}`} aria-hidden="true" />;
-}
+/** The guard's reason inside a sentence: "Paused by you" → "paused by you" (acronyms and numbers kept), no end dot. */
+export const heldWhy = (r: string) => (/^[A-Z][a-z]/.test(r) ? r[0].toLowerCase() + r.slice(1) : r).replace(/[.\s]+$/, '');
 
-function statusOf(n: GraphNode) {
-  if (n.type === 'task') return TASK_GLYPH[n.status || ''] || null;
-  if (n.type === 'session' || n.type === 'thread') return n.status || null;
+/** One line about the AI link checks: off (word links only), held (paused by you, a usage limit…: the reason), catching
+ *  up, or nothing at all when it's all checked. */
+export function CheckingNote({ checking }: { checking: RelatedChecking }) {
+  if (!checking.enabled)
+    return (
+      <p className="hint mp-check">
+        <Sparkles size={13} /> AI checks are off: links found since stay unchecked (dashed), with the words they share. <Link to="/settings#ai">Settings</Link>
+      </p>
+    );
+  if (checking.held)
+    return (
+      <p className="hint mp-check">
+        <Sparkles size={13} /> AI checks are paused: {heldWhy(checking.held)}. Dashed links aren’t checked yet. <Link to="/settings#ai">Settings</Link>
+      </p>
+    );
+  if (checking.pending > 0)
+    return (
+      <p className="hint mp-check">
+        <Sparkles size={13} /> Checking {plural(checking.pending, 'link')} with AI; dashed ones aren’t checked yet.
+      </p>
+    );
   return null;
 }
 
-/** The one action that fits the node, plus a second one where it helps (New session in a project, Resume). */
-function Actions({ n }: { n: GraphNode }) {
-  const { openNewSession } = useApp();
-  if (isExternal(n.href))
-    return (
-      <a className="btn sm" href={n.href} target="_blank" rel="noreferrer noopener">
-        <ExternalLink /> Open in claude.ai
-      </a>
-    );
-  const open: Record<GraphNodeType, string> = {
-    workspace: 'Open projects',
-    project: 'Open project',
-    thread: 'Open workstream',
-    topic: 'Find sessions',
-    session: 'Open session',
-    idea: 'Open ideas',
-    task: 'Open task',
-    chat: 'Open',
-    file: 'Open project',
-  };
-  const sessionId = n.type === 'session' ? n.id.slice(2) : null;
+export function NowPanel({
+  center,
+  connected,
+  linkCount,
+  focusNode,
+  selected,
+  onSelect,
+  onHover,
+  phone,
+}: {
+  center: RelatedNode[];
+  connected: { node: RelatedNode; link: RelatedLink | null }[];
+  /** How many lines each node has on the map. */
+  linkCount: Map<string, number>;
+  focusNode: RelatedNode | null;
+  selected: string | null;
+  onSelect: (id: string) => void;
+  onHover: (id: string | null) => void;
+  phone: boolean;
+}) {
+  const [all, setAll] = useState(false);
+  const rows = all ? connected : connected.slice(0, SHOW);
+  const here = new Set(center.map((n) => n.projectName).filter(Boolean));
   return (
-    <>
-      <Link className="btn sm" to={n.href}>
-        {open[n.type]}
-      </Link>
-      {(n.type === 'project' || n.type === 'thread') && n.projectId && (
-        <Button size="sm" variant="ghost" icon={<Play />} onClick={() => openNewSession({ projectId: n.projectId })}>
-          New session
-        </Button>
-      )}
-      {sessionId && !n.live && !n.archived && (
-        <Button size="sm" variant="ghost" icon={<RotateCcw />} onClick={() => openNewSession({ resumeId: sessionId, projectId: n.projectId })}>
-          Resume
-        </Button>
-      )}
-    </>
+    <aside className={`mp-panel mp-now${phone ? ' inline' : ''}`} aria-label={focusNode ? `Around ${focusNode.title}` : 'Now and what it is connected to'}>
+      <section className="mp-group">
+        <h2 className="mp-group-title">
+          {focusNode ? 'Focused on' : 'You’re on'} <span className="count num">{center.length}</span>
+        </h2>
+        <div className="mp-rows">
+          {center.map((n) => (
+            <RelatedRow key={n.id} n={n} project={n.projectName} reason={linkCount.get(n.id) ? plural(linkCount.get(n.id)!, 'link') : 'Nothing linked yet'} onClick={() => onSelect(n.id)} onHover={onHover} active={selected === n.id} />
+          ))}
+        </div>
+      </section>
+      <section className="mp-group">
+        <h2 className="mp-group-title">
+          Connected <span className="count num">{connected.length}</span>
+        </h2>
+        {rows.length ? (
+          <div className="mp-rows">
+            {rows.map(({ node, link }) => (
+              <RelatedRow
+                key={node.id}
+                n={node}
+                project={node.projectName && !(here.size === 1 && here.has(node.projectName)) ? node.projectName : null}
+                reason={link ? linkReason(link) : 'Linked through another piece of work'}
+                onClick={() => onSelect(node.id)}
+                onHover={onHover}
+                active={selected === node.id}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="mp-none">Nothing linked to it in this period yet.</p>
+        )}
+        {connected.length > SHOW && (
+          <button type="button" className="mp-more" onClick={() => setAll(!all)}>
+            {all ? 'Show fewer' : `Show ${connected.length - SHOW} more`}
+          </button>
+        )}
+      </section>
+    </aside>
   );
 }
 
-export function MapPanel({
+export function NodePanel({
   node,
-  links,
-  focused,
+  focus,
+  picked,
+  canPick,
+  onTogglePick,
   onFocus,
-  onSelect,
   onClose,
-  onProject,
+  onHover,
   grabFocus,
+  phone,
 }: {
-  node: GraphNode;
-  links: { node: GraphNode; kind: GraphLink['kind'] }[];
-  focused: boolean;
-  onFocus: () => void;
-  onSelect: (id: string) => void;
+  node: RelatedNode;
+  focus: string | null;
+  picked: boolean;
+  canPick: boolean;
+  onTogglePick: () => void;
+  onFocus: (id: string) => void;
   onClose: () => void;
-  onProject?: (id: string) => void;
+  onHover: (id: string | null) => void;
   grabFocus: boolean;
+  phone: boolean;
 }) {
+  const { openNewSession } = useApp();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [all, setAll] = useState(false);
+  const of = useRelatedOf({ id: node.id, limit: 15 });
   useEffect(() => {
-    setOpen(new Set());
+    setAll(false);
     if (grabFocus) titleRef.current?.focus({ preventScroll: true });
   }, [node.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -101,88 +154,115 @@ export function MapPanel({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const groups = useMemo(() => {
-    const by = new Map<GraphNodeType, GraphNode[]>();
-    const seen = new Set<string>();
-    for (const l of links) {
-      if (seen.has(l.node.id)) continue;
-      seen.add(l.node.id);
-      if (!by.has(l.node.type)) by.set(l.node.type, []);
-      by.get(l.node.type)!.push(l.node);
-    }
-    for (const list of by.values()) list.sort((a, b) => (b.at || 0) - (a.at || 0) || a.label.localeCompare(b.label));
-    return TYPE_ORDER.filter((t) => by.has(t)).map((t) => ({ type: t, nodes: by.get(t)! }));
-  }, [links]);
-
-  const st = statusOf(node);
+  const n = of.data?.node && of.data.node.id === node.id ? of.data.node : node;
+  const related = of.data?.related || [];
+  const rows = all ? related : related.slice(0, SHOW);
+  const open = sessionHref(n);
+  const chat = chatUrl(n);
   return (
-    <aside className="mp-panel" aria-label={`${TYPE_LABEL[node.type].one}: ${node.label}`}>
+    <aside className={`mp-panel mp-node-panel${phone ? ' sheet' : ''}`} aria-label={`${KIND_LABEL[n.kind]}: ${n.title}`}>
       <div className="sheet-grab mp-grab" aria-hidden="true" />
       <div className="mp-panel-head">
         <span className="mp-kind">
-          <TypeMark type={node.type} />
-          {TYPE_LABEL[node.type].one}
+          <NodeDot n={n} />
+          {KIND_LABEL[n.kind]}
+          {n.live && <span className="tone-green">· Running</span>}
         </span>
         <IconButton icon={<X />} label="Close" onClick={onClose} />
       </div>
       <h2 className="mp-title" ref={titleRef} tabIndex={-1}>
-        {st && <StatusIcon status={st} size={15} />}
-        <span>{node.label}</span>
+        {n.status && <StatusIcon status={n.status} size={15} />}
+        <span>{n.title || 'Untitled'}</span>
       </h2>
-      <Meta
-        className="mp-meta"
-        items={[
-          node.sub && node.sub !== node.label ? node.sub : null,
-          node.live ? <span className="tone-green">Running</span> : null,
-          node.at ? <span title={fmtDateTime(node.at)}>{ago(node.at)}</span> : null,
-        ]}
-      />
+      <Meta className="mp-meta" items={[n.projectName, <When key="w" n={n} />, n.kind === 'work' && n.sessionTitle && n.sessionTitle !== n.title ? <span key="s">in “{n.sessionTitle}”</span> : null]} />
+      {n.summary ? (
+        <ClampText lines={phone ? 3 : 4} className="mp-summary">
+          {n.summary}
+        </ClampText>
+      ) : n.kind === 'work' && !n.digested ? (
+        <p className="hint">Not summarized yet: the title is its first prompt.</p>
+      ) : null}
+      {(n.outcome || n.nextStep) && (
+        <dl className="mp-facts">
+          {n.outcome && (
+            <>
+              <dt>Outcome</dt>
+              <dd>
+                <Snippet text={n.outcome} lines={3} />
+              </dd>
+            </>
+          )}
+          {n.nextStep && (
+            <>
+              <dt>Next step</dt>
+              <dd>
+                <Snippet text={n.nextStep} lines={2} />
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
       <div className="mp-actions">
-        <Actions n={node} />
-      </div>
-      <div className="mp-tools">
-        <Button size="sm" variant={focused ? 'subtle' : 'ghost'} icon={<Focus />} onClick={onFocus} aria-pressed={focused}>
-          {focused ? 'Show everything' : 'Focus on this'}
-        </Button>
-        {node.type === 'project' && onProject && node.projectId && (
-          <Button size="sm" variant="ghost" icon={<Filter />} onClick={() => onProject(node.projectId!)}>
-            Only this project
+        {open && (
+          <Link className="btn sm" to={open}>
+            Open session
+          </Link>
+        )}
+        {chat && (
+          <a className="btn sm" href={chat} target="_blank" rel="noreferrer noopener">
+            <ExternalLink /> Open in claude.ai
+          </a>
+        )}
+        {n.kind === 'work' && n.sessionId && !n.live && (
+          <Button size="sm" variant="ghost" icon={<RotateCcw />} onClick={() => openNewSession({ resumeId: n.sessionId, projectId: n.projectId || undefined })}>
+            Resume
+          </Button>
+        )}
+        {focus !== n.id && (
+          <Button size="sm" variant="ghost" icon={<Focus />} onClick={() => onFocus(n.id)}>
+            Focus here
           </Button>
         )}
       </div>
-      {groups.length ? (
-        <div className="mp-links">
-          {groups.map((g) => {
-            const all = open.has(g.type);
-            const rows = all ? g.nodes : g.nodes.slice(0, SHOW);
-            return (
-              <section key={g.type} className="mp-group" aria-label={TYPE_LABEL[g.type].many}>
-                <h3 className="mp-group-title">
-                  {TYPE_LABEL[g.type].many} <span className="count num">{g.nodes.length}</span>
-                </h3>
-                <ul>
-                  {rows.map((n) => (
-                    <li key={n.id}>
-                      <button type="button" className="mp-link" onClick={() => onSelect(n.id)}>
-                        <TypeMark type={n.type} />
-                        <span className="mp-link-t truncate">{n.label}</span>
-                        {n.at ? <span className="mp-link-at num">{ago(n.at)}</span> : null}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {g.nodes.length > SHOW && (
-                  <button type="button" className="mp-more" onClick={() => setOpen((s) => new Set(s).add(g.type))} hidden={all}>
-                    Show {g.nodes.length - SHOW} more
-                  </button>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="mp-none">Nothing linked to it in this view.</p>
-      )}
+      <Button
+        size="sm"
+        variant={picked ? 'subtle' : 'secondary'}
+        icon={picked ? <Check /> : <Plus />}
+        className="mp-pickbtn"
+        onClick={onTogglePick}
+        disabled={!picked && !canPick}
+        aria-pressed={picked}
+        title={!picked && !canPick ? 'Five pieces at most' : 'Add it to the context of a new session'}
+      >
+        {picked ? 'Picked as context' : 'Use as context'}
+      </Button>
+      <section className="mp-group mp-linked" aria-busy={of.isLoading || undefined}>
+        <h3 className="mp-group-title">
+          Linked because {related.length > 0 && <span className="count num">{related.length}</span>}
+        </h3>
+        {of.isLoading ? (
+          <div className="stack" aria-hidden="true">
+            <Skeleton h={14} w="80%" />
+            <Skeleton h={12} w="60%" />
+            <Skeleton h={14} w="70%" />
+          </div>
+        ) : of.error ? (
+          <p className="mp-none">Couldn’t load its links: {(of.error as Error).message}</p>
+        ) : rows.length ? (
+          <div className="mp-rows">
+            {rows.map(({ node: m, link }) => (
+              <RelatedRow key={m.id} n={m} project={m.projectName !== n.projectName ? m.projectName : null} reason={linkReason(link)} onClick={() => onFocus(m.id)} onHover={onHover} />
+            ))}
+          </div>
+        ) : (
+          <p className="mp-none">Nothing linked to it yet.</p>
+        )}
+        {related.length > SHOW && (
+          <button type="button" className="mp-more" onClick={() => setAll(!all)}>
+            {all ? 'Show fewer' : `Show ${related.length - SHOW} more`}
+          </button>
+        )}
+      </section>
     </aside>
   );
 }

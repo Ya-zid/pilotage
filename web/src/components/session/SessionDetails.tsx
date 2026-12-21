@@ -1,5 +1,5 @@
-// Right rail of the Session page (below the conversation on phones): workstreams and PRs when there are any, then one
-// folded "Details" card (facts, files edited most, tools, the resume command, more details).
+// Right rail of the Session page (below the conversation on phones): related work, workstreams and PRs when there are
+// any, then one folded "Details" card (facts, files edited most, tools, the resume command, more details).
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, GitPullRequest } from 'lucide-react';
@@ -7,6 +7,7 @@ import { Card, CopyButton, Disclosure, Meta, PathLabel, compactNum } from '../ui
 import { bytes, fmtDateTime, plural, shortModel, tokenBreakdown } from '../../util';
 import type { SessionDetail } from '../../types';
 import { HARNESS_LABEL, harnessOf } from './shared';
+import { RelatedWork } from './RelatedWork';
 
 const FILES_SHOWN = 8;
 
@@ -104,6 +105,8 @@ export function SessionDetails({ s }: { s: SessionDetail }) {
   const toolCalls = s.counts?.toolUse || tools.reduce((n, t) => n + t.n, 0);
   return (
     <div className="sx-rail">
+      <RelatedWork s={s} />
+
       {s.threads.length > 0 && s.projectId && (
         <Card title="Workstreams" count={s.threads.length} flush>
           {s.threads.map((t) => (

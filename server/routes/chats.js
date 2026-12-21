@@ -2,7 +2,7 @@
 //   GET    /api/chats?q=&project=&limit=   { chats, status }            (any paired device)
 //   POST   /api/chats/import {path}        replace the import            (PC only)
 //   DELETE /api/chats                      forget the import             (PC only)
-// /api/search adds `chats` (index.js), the Map adds chat nodes (routes/graph.js), both through ctx.chats.
+// /api/search adds `chats` (index.js), related work adds chat nodes (routes/related.js), both through ctx.chats.
 // SSE kind: 'chats'.
 import { ClaudeAiChats, ImportError } from '../sources/claude-ai.js';
 

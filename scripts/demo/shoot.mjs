@@ -191,10 +191,11 @@ try {
   await shot(d.page, 'tasks-suggested', '/tasks?tab=suggested');
   await shot(d.page, 'project', `/projects/${projectId('saas/invoicely')}`);
   await shot(d.page, 'ideas-possible-projects', '/ideas');
-  // The Map: wait for the layout to draw its nodes and come to rest.
+  // The Map (related work around "now"): wait for its nodes and the "now" list, then for the labels to settle.
   const mapReady = async (page) => {
-    await page.waitForSelector('.mp-svg circle, .mp-svg [data-node]', { timeout: 15000 });
-    await page.waitForTimeout(3000);
+    await page.waitForSelector('.mp-svg .mp-node', { timeout: 15000 });
+    await page.waitForSelector('.mp-now .rw-row', { timeout: 15000 });
+    await page.waitForTimeout(1200);
   };
   await shot(d.page, 'map', '/map', { prepare: mapReady });
 
@@ -224,12 +225,7 @@ try {
   const p = await context(browser, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: PHONE_UA });
   await shot(p.page, 'phone-home', '/');
   const phoneSessions = await shot(p.page, 'phone-sessions', '/sessions');
-  await shot(p.page, 'phone-map', '/map', {
-    prepare: async (page) => {
-      await page.waitForSelector('.mp-svg circle, .mp-svg [data-node]', { timeout: 15000 });
-      await page.waitForTimeout(3000);
-    },
-  });
+  await shot(p.page, 'phone-map', '/map', { prepare: mapReady });
   await p.ctx.close();
 
   if (!argv.includes('--no-compose')) {

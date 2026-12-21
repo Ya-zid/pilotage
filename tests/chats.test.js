@@ -8,9 +8,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 process.env.PILOTAGE_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'pilotage-chats-'));
-const { ClaudeAiChats, ImportError, readExport, parseConversations, projectNames, zipEntries, zipRead } = await import('../server/sources/claude-ai.js');
-const { buildGraph } = await import('../server/graph.js');
-const { Views } = await import('../server/views.js');
+const { ClaudeAiChats, ImportError, readExport, importPath, parseConversations, projectNames, zipEntries, zipRead } = await import('../server/sources/claude-ai.js');
+const { buildCorpus, relatedOf } = await import('../server/related.js');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'pilotage-chats-fixture-'));
 // A fake secret, assembled at runtime so no secret-shaped literal sits in the repo.
@@ -211,7 +210,7 @@ test('claude.ai linking: a project found after the import is linked from the kep
   assert.deepEqual(chats.linksOf(chats.chats.find((c) => c.uuid.endsWith('01'))).sort(), ['/w/acme/coupons', '/w/acme/shopfront']);
 });
 
-test('claude.ai search and the Map: chats are found by title and prompts, and drawn linked to their project', async () => {
+test('claude.ai search and related work: chats are found by title and prompts, and carry the project they name', async () => {
   const w = fakeWorld();
   const chats = fresh(w);
   const file = path.join(TMP, 'graph.zip');
@@ -222,13 +221,15 @@ test('claude.ai search and the Map: chats are found by title and prompts, and dr
   assert.deepEqual(chats.search('flat discount'), [], 'answers are not searchable (not kept)');
   assert.deepEqual(chats.search('x'), [], 'one letter finds nothing');
   const index = { list: () => [], get: () => null, loadTurns: () => [] };
-  const ai = { state: { blocks: {}, projects: {}, cv: {} }, blocksOf: () => [], digestOf: () => null };
-  const views = new Views({ index, registry: w.registry, store: w.store, live: { get: () => null }, ai, processes: () => [] });
-  const g = buildGraph({ index, registry: w.registry, store: w.store, ai, views, chats: chats.forGraph() }, { days: 0 });
-  const node = g.nodes.find((n) => n.id === 'c:11111111-aaaa-4bbb-8ccc-000000000001');
-  assert.ok(node && node.type === 'chat');
-  assert.ok(g.links.some((l) => l.source === node.id && l.target === 'p:aaaaaaaaaa' && l.kind === 'chat'));
-  assert.ok(g.nodes.some((n) => n.id === 'c:33333333-aaaa-4bbb-8ccc-000000000003'), 'an unlinked chat is still on the map');
+  const ai = { state: { blocks: {} }, blocksOf: () => [] };
+  const c = buildCorpus({ index, registry: w.registry, store: w.store, ai, chats: chats.forRelated() });
+  const node = c.byId.get('c:11111111-aaaa-4bbb-8ccc-000000000001');
+  assert.ok(node && node.kind === 'chat');
+  assert.equal(node.projectId, 'aaaaaaaaaa', 'the project the chat names');
+  assert.equal(node.url, 'https://claude.ai/chat/11111111-aaaa-4bbb-8ccc-000000000001');
+  assert.ok(c.byId.has('c:33333333-aaaa-4bbb-8ccc-000000000003'), 'an unlinked chat is still a piece of work');
+  assert.equal(c.byId.get('c:33333333-aaaa-4bbb-8ccc-000000000003').projectId, null);
+  assert.ok(Array.isArray(relatedOf(c, { id: node.id }).related));
 });
 
 test('claude.ai re-import replaces the old one; remove forgets it', async () => {
@@ -279,7 +280,7 @@ test('claude.ai import: malformed files are refused with a clear error, and noth
   assert.throws(() => readExport(TMP), /No conversations\.json in/);
 });
 
-test('claude.ai: a big export (3,000 chats) imports in seconds, and the Map and search reuse the links', async () => {
+test('claude.ai: a big export (3,000 chats) imports in seconds, and related work and search reuse the links', async () => {
   const w = fakeWorld();
   for (let i = 0; i < 60; i++) w.registry.projects.set(`/w/many/project-${i}-name`, { id: `f${String(i).padStart(9, '0')}`, path: `/w/many/project-${i}-name`, name: `project-${i}-name`, workspace: 'many', sessionIds: [], worktrees: new Map() });
   const big = Array.from({ length: 3000 }, (_, i) => ({
@@ -297,12 +298,12 @@ test('claude.ai: a big export (3,000 chats) imports in seconds, and the Map and 
   assert.equal(r.count, 3000);
   assert.equal(r.linked, 3000, '"project 7 name" names project-7-name');
   assert.ok(importMs < 8000, `imported in ${Math.round(importMs)} ms`);
-  chats.forGraph();
+  const list = chats.forRelated();
   t0 = performance.now();
-  for (let i = 0; i < 5; i++) chats.forGraph();
+  for (let i = 0; i < 5; i++) assert.equal(chats.forRelated(), list, 'the same array while nothing changes (the corpus memo keys on it)');
   chats.search('chat 2999');
   const ms = (performance.now() - t0) / 5;
-  assert.ok(ms < 250, `the Map's chat list in ${ms.toFixed(1)} ms`); // cached: a few ms; uncached it is seconds
+  assert.ok(ms < 250, `related work's chat list in ${ms.toFixed(1)} ms`); // cached: a few ms; uncached it is seconds
 });
 
 test('claude.ai import: an entry is capped by its real size, not the size the zip claims (review R2)', () => {
@@ -365,4 +366,13 @@ test('claude.ai import: runs in its own process; an export too big for its memor
   await assert.rejects(chats.import(f, Date.now(), { maxHeapMb: 16 }), (e) => e instanceof ImportError && /more memory/.test(e.message));
   // …and the same export imports with the normal limit.
   assert.equal((await chats.import(f)).count, 4000);
+});
+
+test('import path: Explorer\'s "Copy as path" (quotes, C:\\…) works on WSL; elsewhere a Windows path is refused', () => {
+  assert.equal(importPath('"C:\\Users\\you\\Downloads\\data-2026-11-29.zip"', true), '/mnt/c/Users/you/Downloads/data-2026-11-29.zip');
+  assert.equal(importPath('  d:/exports/conversations.json ', true), '/mnt/d/exports/conversations.json');
+  assert.equal(importPath("'/tmp/a b/data.zip'", false), '/tmp/a b/data.zip');
+  assert.equal(importPath('C:\\Users\\you\\data.zip', false), 'C:\\Users\\you\\data.zip', 'not WSL: left alone (then refused as not absolute)');
+  assert.equal(importPath('~/x.zip', false), path.join(importPath('~', false), 'x.zip'));
+  assert.throws(() => readExport('"C:\\nowhere.zip"'), (e) => e instanceof ImportError && /full path|Nothing at/.test(e.message));
 });

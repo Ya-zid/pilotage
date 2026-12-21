@@ -4,8 +4,10 @@
 //
 // ~/.claude/rate_limits.json is last-writer-wins: every Claude session's statusline rewrites it, and sessions on
 // different models report different weekly limits (all models vs one model), so the file flips between e.g. 69% and
-// 48%. Pilotage keeps the highest reading per limit window (keyed by its reset time) and shows the highest open one:
-// that's the limit that will stop the user first, and it no longer jumps around between page loads.
+// 48%. Pilotage shows the highest reading of the last FLIP_MS (20 minutes, counted back from the newest reading): a
+// flip stays hidden while both kinds of session run, and a real drop (a usage reset granted mid-week keeps the same
+// reset time) shows once it has lasted 20 minutes. Keeping the highest reading of the whole window instead held a
+// reset week at 98% until the window ended.
 import path from 'node:path';
 import { CLAUDE_DIR, paths } from '../config.js';
 import { readJSONSync, writeJSONSync } from '../util.js';
@@ -29,22 +31,49 @@ function loadSeen() {
   return seen;
 }
 
-/** Remember a reading; returns the highest still-open reading of that kind. */
+/** How long a higher reading outlives newer, lower ones (the flip between two sessions' limits). */
+export const FLIP_MS = 20 * 60e3;
+
+/**
+ * Remember a reading; returns the highest reading of the last FLIP_MS (counted back from the newest one, so with no
+ * new reading the last value stays until its window resets). `store` maps a window (its reset time) to
+ * `{resetsAt, pct, at, recent: [{pct, at}]}`; entries written before `recent` existed count as old readings.
+ */
 export function recordReading(store, { pct, resetsAt, at }, keepMs, now = Date.now()) {
-  if (typeof pct === 'number' && resetsAt) {
-    // Usage only goes up inside a window, so the max per window is right (a reset is a new window, a new key).
+  const upgrade = (e) => {
+    if (!Array.isArray(e.recent)) e.recent = typeof e.pct === 'number' ? [{ pct: e.pct, at: 0 }] : [];
+    return e;
+  };
+  if (typeof pct === 'number' && resetsAt && Number.isFinite(at)) {
     const k = String(resetsAt);
-    const prev = store[k];
-    const live = prev && (!Number.isFinite(keepMs) || Math.abs(at - prev.at) < keepMs);
-    store[k] = { pct: live ? Math.max(prev.pct, pct) : pct, resetsAt, at: Math.max(at, prev?.at || 0) };
+    const e = upgrade(store[k] || (store[k] = { resetsAt }));
+    const same = e.recent.find((r) => r.pct === pct);
+    if (same) same.at = Math.max(same.at, at);
+    else e.recent.push({ pct, at });
   }
-  let best = null;
-  for (const [k, r] of Object.entries(store)) {
-    if (r.resetsAt <= now || (Number.isFinite(keepMs) && now - r.at > keepMs)) {
+  let newest = -Infinity;
+  for (const [k, e] of Object.entries(store)) {
+    upgrade(e);
+    if (Number.isFinite(keepMs)) e.recent = e.recent.filter((r) => now - r.at <= keepMs);
+    if (!(e.resetsAt > now) || !e.recent.length) {
       delete store[k];
       continue;
     }
-    if (!best || r.pct > best.pct) best = r;
+    for (const r of e.recent) newest = Math.max(newest, r.at);
+  }
+  let best = null;
+  for (const [k, e] of Object.entries(store)) {
+    e.recent = e.recent
+      .filter((r) => newest - r.at <= FLIP_MS)
+      .sort((a, b) => a.at - b.at)
+      .slice(-50);
+    if (!e.recent.length) {
+      delete store[k]; // superseded: other windows reported for 20 minutes and this one did not
+      continue;
+    }
+    e.pct = Math.max(...e.recent.map((r) => r.pct));
+    e.at = Math.max(...e.recent.map((r) => r.at));
+    if (!best || e.pct > best.pct) best = e;
   }
   return best ? { pct: best.pct, resetsAt: best.resetsAt } : null;
 }

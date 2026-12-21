@@ -83,7 +83,7 @@ For the **phone**: Settings → Phone & security, then pair with a QR code. Guid
 | **Tasks** | To do · Doing · Done, plus **Suggested**: short to-dos the AI finds in your sessions, marked You or Claude. You keep or dismiss them; nothing lands on your board without you |
 | **Projects** | Every git repo or project folder, grouped by workspace (top-level folder), with an AI summary, workstreams, sessions, worktrees, notes and docs (incl. Claude memory files) |
 | **Ideas** | Your captured ideas, plus **possible projects** the project scout spotted: a tool you built inside another project, or a project you said you'd like to build |
-| **Map** | Everything linked on one map: workspaces, projects, workstreams, topics your sessions share, recent sessions, ideas, open tasks, files several sessions edited and your claude.ai chats. Click anything to see its links and open, resume or start a session from it |
+| **Map** | What's connected to what you're doing now: your recent work in the middle, the earlier work and claude.ai chats linked to it around, each link with its reason. Search for where you already worked on something; pick a few pieces and start a new session with their context |
 
 Also: **History** (year heatmap, "what did I do that day / week"), **Portfolio & CV** (AI-written project entries,
 EN/FR), **Spin off** (turn part of a project into a new folder with a `CLAUDE.md` handoff written from your past
@@ -92,7 +92,7 @@ sessions), and starting or resuming sessions from the browser or your phone.
 - **Multi-harness.** Claude Code (`~/.claude`, and the Windows-side `~/.claude` on WSL), Codex CLI (`~/.codex`) and
   Gemini CLI (`~/.gemini`). More Claude config folders (a second account) can be added in Settings.
 - **claude.ai chats.** Import claude.ai's data export (claude.ai → Settings → Privacy → Export data, then Settings →
-  Sources in Pilotage, on the PC): your online conversations show on the Map, linked to the projects they mention, in
+  Sources in Pilotage, on the PC, and paste the zip's path; Windows' "Copy as path" works): your online conversations show on the Map, linked to the work they're about, in
   Sessions (assistant "claude.ai") and in search. Read-only: each opens in claude.ai; only a compact, redacted index is
   kept.
 - **AI summaries with a usage guard.** Work is cut into blocks (a stretch of prompts without a 4-hour gap). Each
@@ -100,8 +100,13 @@ sessions), and starting or resuming sessions from the browser or your phone.
   are cached and only redone when their input changes.
 - **Project scout.** Now and then, one call per active project (Sonnet by default) looks for parts of your work that
   deserve their own project. Most runs find nothing, which is the intended outcome.
-- **Map.** A mind map of all your work, built from what Pilotage already knows (no extra AI call): search it, focus
-  on one thing and its neighbours, or open it on one project ("See on the map" in a project's ⋯ menu).
+- **Map: related work.** The pieces of your work (each summarized work block, each claude.ai chat) are linked when
+  they share a subject, edited files or a session's history. Words only propose a link: the AI (the summary model,
+  through the same usage guard) keeps the real ones and writes why ("Both about the SMS reminder retries"); until it
+  has, a link shows dashed with the shared words. The Map puts what you're doing now in the middle with its links
+  around; search finds where you already worked on something; a session page lists its related work. Pick up to five
+  pieces and **New session with this context** opens the New session dialog with a short brief of them, so Claude
+  starts knowing what was done, how it ended and what's next (docs/API-RELATED.md).
 - **Many sessions at once.** The tab title counts the sessions waiting for you, with an optional desktop
   notification when one starts waiting (Settings → General). Home warns when two running sessions in the same checkout
   edit the same files. A long session that was compacted several times offers **Continue fresh**: a new session that
@@ -121,7 +126,7 @@ sessions), and starting or resuming sessions from the browser or your phone.
 | ![Sessions page](docs/images/sessions.png) | ![A project page with summary, next steps and details](docs/images/project.png) |
 | ![Tasks, Suggested tab](docs/images/tasks-suggested.png) | ![Ideas with possible projects from the scout](docs/images/ideas-possible-projects.png) |
 | ![Home on a phone](docs/images/phone-home.png) | ![Sessions on a phone](docs/images/phone-sessions.png) |
-| ![The Map: projects, workstreams, topics, sessions, tasks and claude.ai chats, linked](docs/images/map.png) | ![The Map on a phone](docs/images/phone-map.png) |
+| ![The Map: what you're doing now in the middle, related work around, each link with its reason](docs/images/map.png) | ![The Map on a phone](docs/images/phone-map.png) |
 
 </details>
 
@@ -270,7 +275,7 @@ them in Settings. To fold one top folder into another workspace, add `"workspace
 ## AI cost and usage
 
 By default every AI call is a headless `claude -p` on **your Claude subscription**: Haiku for session summaries,
-project summaries and today's plan, Sonnet for CV entries and the project scout. You can pick other models, or
+project summaries, today's plan and the Map's link checks, Sonnet for CV entries and the project scout. You can pick other models, or
 another provider in Settings → AI: Codex CLI (`codex exec`), or any OpenAI-compatible API (DeepSeek, OpenRouter,
 OpenAI, Groq, local Ollama). API keys are stored only in `data/secrets.json` (mode 600), never shown again, and can
 only be changed from the PC.
@@ -282,7 +287,9 @@ Guards, all adjustable in Settings → AI:
 - Pilotage caps its own calls: **500 per 5 hours and 1,500 per day** (non-Claude providers: 300 a day).
 - Automatic work **pauses above 60% of your 5-hour limit and above 92% of your weekly limit**. Claude Code passes
   those numbers (`rate_limits`) to your statusline command; Pilotage reads them from `~/.claude/rate_limits.json`,
-  which a statusline script can save (example below). Without that file only the call caps apply.
+  which a statusline script can save (example below). Without that file only the call caps apply. Sessions on
+  different models can report different weekly figures, so Pilotage shows the highest one of the last 20 minutes: a
+  usage reset shows within 20 minutes.
 - **Pause** (Settings → AI) stops all automatic work until you resume, across restarts. `PILOTAGE_NO_AI=1` turns AI
   off for that server entirely.
 
@@ -326,8 +333,9 @@ The full guide (pairing, HTTPS certificate on Android and iPhone, Linux/macOS se
 ## FAQ
 
 **Does it send my code or transcripts anywhere?** Only to the AI provider you configured, as short summaries of
-your prompts and the agent's final replies (plus project docs for project summaries), with secrets masked. With
-`PILOTAGE_NO_AI=1`, nothing.
+your prompts and the agent's final replies (plus project docs for project summaries), with secrets masked. The Map's
+link checks send, for each pair, the two summaries (or a session's first prompts when it has none yet) and, for an
+imported claude.ai chat, its title and its first and last questions. With `PILOTAGE_NO_AI=1`, nothing.
 
 **Will it change my repos?** No. It reads them. It only creates new folders when you ask (Spin off / New project).
 
